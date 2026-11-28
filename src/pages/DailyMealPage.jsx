@@ -1,0 +1,680 @@
+import { useState, useMemo } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  ChevronLeft, ChevronRight, Utensils, Coffee, Sun, Moon,
+  Package, Pencil, Check, X, TrendingDown, TrendingUp, Flame, ShieldCheck
+} from 'lucide-react';
+import { db } from '../db/database';
+import { formatRupiah, getCurrentMonthPrefix } from '../utils/format';
+
+function shiftMonth(monthStr, delta) {
+  const [y, m] = monthStr.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatMonthLabel(monthStr) {
+  const [y, m] = monthStr.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('id-ID', {
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function getDaysInMonth(monthStr) {
+  const [y, m] = monthStr.split('-').map(Number);
+  return new Date(y, m, 0).getDate();
+}
+
+function getDayNameId(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00');
+  return d.toLocaleDateString('id-ID', { weekday: 'long' });
+}
+
+const QUICK_ADD = [5000, 10000, 15000, 20000];
+
+export default function DailyMealPage() {
+  const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthPrefix());
+  const [isEditingBudget, setIsEditingBudget] = useState(false);
+  const [budgetInput, setBudgetInput] = useState('');
+  const [editingDay, setEditingDay] = useState(null); // { date, morning, lunch, dinner, other, note }
+  const [activeField, setActiveField] = useState('morning');
+  const [showAllDays, setShowAllDays] = useState(true);
+
+  const hideSetting = useLiveQuery(() => db.settings.get('hideBalance'));
+  const hideBalance = hideSetting?.value || false;
+
+  const budgetRow = useLiveQuery(
+    () => db.mealBudgets.get(selectedMonth),
+    [selectedMonth]
+  );
+  const mealRows = useLiveQuery(
+    () => db.dailyMeals.where('month').equals(selectedMonth).toArray(),
+    [selectedMonth]
+  ) || [];
+
+  const monthlyBudget = budgetRow?.amount ?? 900000;
+  const daysInMonth = getDaysInMonth(selectedMonth);
+
+  // Bangun daftar tanggal 01 s/d akhir bulan + hitung semua metrik Excel
+  const { dailyList, stats } = useMemo(() => {
+    const mapByDate = Object.fromEntries(mealRows.map((r) => [r.date, r]));
+    const targetPerDay = daysInMonth > 0 ? monthlyBudget / daysInMonth : 0;
+
+    let runningUsed = 0;
+    let totalMorning = 0;
+    let totalLunch = 0;
+    let totalDinner = 0;
+    let totalOther = 0;
+    let filledDays = 0;
+    let maxDay = 0;
+    let minDay = Infinity;
+    let overDays = 0;
+    let safeDays = 0;
+
+    const list = [];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateStr = `${selectedMonth}-${String(day).padStart(2, '0')}`;
+      const rec = mapByDate[dateStr];
+      const morning = Number(rec?.morning) || 0;
+      const lunch = Number(rec?.lunch) || 0;
+      const dinner = Number(rec?.dinner) || 0;
+      const other = Number(rec?.other) || 0;
+      const subTotalMeal = morning + lunch + dinner;
+      const totalDaily = subTotalMeal + other;
+      const hasData = totalDaily > 0 || Boolean(rec?.note);
+
+      if (totalDaily > 0) {
+        runningUsed += totalDaily;
+        totalMorning += morning;
+        totalLunch += lunch;
+        totalDinner += dinner;
+        totalOther += other;
+        filledDays += 1;
+        if (totalDaily > maxDay) maxDay = totalDaily;
+        if (totalDaily < minDay) minDay = totalDaily;
+        if (totalDaily > targetPerDay) overDays += 1;
+        else safeDays += 1;
+      }
+
+      list.push({
+        day,
+        date: dateStr,
+        dayName: getDayNameId(dateStr),
+        morning,
+        lunch,
+        dinner,
+        other,
+        subTotalMeal,
+        totalDaily,
+        remainingBudget: monthlyBudget - runningUsed,
+        note: rec?.note || '',
+        hasData,
+        isOver: totalDaily > targetPerDay,
+      });
+    }
+
+    const totalUsed = runningUsed;
+    const remainingMoney = monthlyBudget - totalUsed;
+    const avgActual = filledDays > 0 ? totalUsed / filledDays : 0;
+    const remainingDays = Math.max(1, daysInMonth - filledDays);
+    const safeLimit = remainingMoney > 0 ? remainingMoney / remainingDays : 0;
+    const diffVsTarget = filledDays > 0 ? targetPerDay - avgActual : 0;
+
+    const totalMeal = totalMorning + totalLunch + totalDinner;
+    const mealPct = totalUsed > 0 ? Math.round((totalMeal / totalUsed) * 100) : 0;
+    const otherPct = totalUsed > 0 ? 100 - mealPct : 0;
+
+    // Tentukan waktu makan termahal
+    let expensiveSlot = '-';
+    const maxSlotVal = Math.max(totalMorning, totalLunch, totalDinner);
+    if (maxSlotVal > 0) {
+      if (totalLunch === maxSlotVal) expensiveSlot = 'Siang';
+      else if (totalDinner === maxSlotVal) expensiveSlot = 'Malam';
+      else expensiveSlot = 'Pagi';
+    }
+
+    let status = 'AMAN';
+    if (remainingMoney < 0) status = 'OVER';
+    else if (filledDays > 0 && avgActual > targetPerDay) status = 'WASPADA';
+
+    return {
+      dailyList: list,
+      stats: {
+        totalUsed,
+        remainingMoney,
+        avgActual,
+        targetPerDay,
+        safeLimit,
+        diffVsTarget,
+        status,
+        totalMeal,
+        totalOther,
+        totalMorning,
+        totalLunch,
+        totalDinner,
+        mealPct,
+        otherPct,
+        expensiveSlot,
+        maxDay,
+        minDay: minDay === Infinity ? 0 : minDay,
+        overDays,
+        safeDays,
+        filledDays,
+      },
+    };
+  }, [mealRows, monthlyBudget, daysInMonth, selectedMonth]);
+
+  const openEditBudget = () => {
+    setBudgetInput(String(monthlyBudget));
+    setIsEditingBudget(true);
+  };
+
+  const saveBudget = async () => {
+    const val = Number(budgetInput.replace(/\D/g, '')) || 0;
+    if (val > 0) {
+      await db.mealBudgets.put({ month: selectedMonth, amount: val });
+    }
+    setIsEditingBudget(false);
+  };
+
+  const openEditDay = (item) => {
+    setEditingDay({
+      date: item.date,
+      dayName: item.dayName,
+      morning: item.morning ? String(item.morning) : '',
+      lunch: item.lunch ? String(item.lunch) : '',
+      dinner: item.dinner ? String(item.dinner) : '',
+      other: item.other ? String(item.other) : '',
+      note: item.note || '',
+    });
+    setActiveField('morning');
+  };
+
+  const handleSaveDay = async (e) => {
+    e.preventDefault();
+    if (!editingDay) return;
+    await db.dailyMeals.put({
+      date: editingDay.date,
+      month: selectedMonth,
+      morning: Number(editingDay.morning) || 0,
+      lunch: Number(editingDay.lunch) || 0,
+      dinner: Number(editingDay.dinner) || 0,
+      other: Number(editingDay.other) || 0,
+      note: editingDay.note.trim(),
+    });
+    setEditingDay(null);
+  };
+
+  const addQuickToField = (amount) => {
+    if (!editingDay) return;
+    const current = Number(editingDay[activeField]) || 0;
+    setEditingDay({ ...editingDay, [activeField]: String(current + amount) });
+  };
+
+  // Data untuk grafik batang harian (hanya tampilkan hingga tanggal terakhir yg terisi atau minimal 10 hari)
+  const chartMax = Math.max(stats.targetPerDay * 1.35, stats.maxDay * 1.15, 35000);
+  const targetLineBottomPct = Math.min(95, (stats.targetPerDay / chartMax) * 100);
+
+  const visibleDays = showAllDays
+    ? dailyList
+    : dailyList.filter((d) => d.hasData);
+
+  const statusColor =
+    stats.status === 'AMAN'
+      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+      : stats.status === 'WASPADA'
+      ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+      : 'bg-rose-500/20 text-rose-300 border-rose-400/40';
+
+  const formatNum = (v) => (v ? Number(v).toLocaleString('id-ID') : '');
+
+  return (
+    <div className="space-y-5 pb-6 animate-page">
+      {/* Header & Pemilih Bulan */}
+      <header className="flex items-center justify-between gap-2 pt-2">
+        <div>
+          <p className="text-xs uppercase tracking-wider text-cyan-400 font-semibold">
+            Monitoring Harian
+          </p>
+          <h1 className="text-xl font-bold text-white">Uang Makan 3x</h1>
+        </div>
+
+        <div className="flex items-center gap-1 glass-card rounded-xl p-1">
+          <button
+            onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
+            className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <span className="text-xs font-semibold text-white px-2 min-w-[96px] text-center">
+            {formatMonthLabel(selectedMonth)}
+          </span>
+          <button
+            onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
+            className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Kartu Utama: Sisa Uang, Status AMAN, & Batas Aman Dinamis */}
+      <section className="rounded-3xl p-5 bg-gradient-to-br from-slate-900 via-emerald-950/75 to-cyan-950/70 border border-cyan-400/25 shadow-xl space-y-4">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="text-xs text-slate-300">Sisa Anggaran Makan</p>
+            <h2 className="text-2xl font-extrabold text-white mt-0.5 num-tabular">
+              {formatRupiah(stats.remainingMoney, hideBalance)}
+            </h2>
+          </div>
+          <span className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1 ${statusColor}`}>
+            <ShieldCheck className="w-3.5 h-3.5" /> {stats.status}
+          </span>
+        </div>
+
+        {/* Anggaran Bulanan (Bisa diedit 1 klik) */}
+        <div className="flex items-center justify-between text-xs bg-slate-950/50 rounded-xl px-3.5 py-2.5 border border-white/10">
+          {isEditingBudget ? (
+            <div className="flex items-center gap-2 w-full">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={formatNum(budgetInput)}
+                onChange={(e) => setBudgetInput(e.target.value.replace(/\D/g, ''))}
+                className="flex-1 bg-slate-900 border border-cyan-500 rounded-lg px-2.5 py-1 text-sm font-bold text-white focus:outline-none"
+                autoFocus
+              />
+              <button onClick={saveBudget} className="p-1.5 rounded-lg bg-emerald-500 text-slate-950">
+                <Check className="w-4 h-4" />
+              </button>
+              <button onClick={() => setIsEditingBudget(false)} className="p-1.5 rounded-lg bg-slate-800 text-slate-300">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <span className="text-slate-300">
+                Anggaran: <strong className="text-white num-tabular">{formatRupiah(monthlyBudget, hideBalance)}</strong>
+              </span>
+              <button
+                onClick={openEditBudget}
+                className="text-cyan-400 font-semibold flex items-center gap-1"
+              >
+                <Pencil className="w-3.5 h-3.5" /> Ubah
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* 3 Metrik Utama Harian */}
+        <div className="grid grid-cols-3 gap-2 pt-1">
+          <div className="bg-slate-950/45 rounded-xl p-2.5 border border-white/5">
+            <p className="text-[11px] text-slate-400">Terpakai</p>
+            <p className="text-xs font-bold text-rose-300 mt-0.5 num-tabular truncate">
+              {formatRupiah(stats.totalUsed, hideBalance)}
+            </p>
+          </div>
+          <div className="bg-slate-950/45 rounded-xl p-2.5 border border-white/5">
+            <p className="text-[11px] text-slate-400">Batas Aman</p>
+            <p className="text-xs font-bold text-emerald-300 mt-0.5 num-tabular truncate">
+              {formatRupiah(Math.round(stats.safeLimit), hideBalance)}
+            </p>
+          </div>
+          <div className="bg-slate-950/45 rounded-xl p-2.5 border border-white/5">
+            <p className="text-[11px] text-slate-400">Rata-rata</p>
+            <p className="text-xs font-bold text-cyan-300 mt-0.5 num-tabular truncate">
+              {formatRupiah(Math.round(stats.avgActual), hideBalance)}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Grafik 1: Tren Pengeluaran Harian vs Garis Target */}
+      <section className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-white">Grafik Pengeluaran Harian</h3>
+            <p className="text-xs text-slate-400">
+              Target: {formatRupiah(Math.round(stats.targetPerDay), hideBalance)}/hari
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-[11px]">
+            <span className="flex items-center gap-1 text-emerald-400">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" /> Aman ({stats.safeDays})
+            </span>
+            <span className="flex items-center gap-1 text-rose-400">
+              <span className="w-2 h-2 rounded-full bg-rose-400" /> Over ({stats.overDays})
+            </span>
+          </div>
+        </div>
+
+        <div className="relative h-36 pt-3 pb-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="relative h-full min-w-[520px] flex items-end gap-1.5 px-1">
+            {/* Garis Target Harian (Putus-putus) */}
+            <div
+              className="absolute left-0 right-0 border-t border-dashed border-amber-400/70 pointer-events-none z-10"
+              style={{ bottom: `${targetLineBottomPct}%` }}
+            >
+              <span className="absolute right-0 -top-4 text-[10px] font-semibold text-amber-300 bg-slate-950/80 px-1.5 rounded">
+                Target
+              </span>
+            </div>
+
+            {dailyList.map((d) => {
+              const barPct = d.totalDaily > 0 ? Math.max(8, (d.totalDaily / chartMax) * 100) : 3;
+              return (
+                <button
+                  key={d.date}
+                  onClick={() => openEditDay(d)}
+                  className="flex-1 flex flex-col items-center justify-end h-full group"
+                  title={`${d.day} ${formatMonthLabel(selectedMonth)}: ${formatRupiah(d.totalDaily)}`}
+                >
+                  <div
+                    className={`w-full rounded-t-md transition-all ${
+                      d.totalDaily === 0
+                        ? 'bg-slate-800/70'
+                        : d.isOver
+                        ? 'bg-gradient-to-t from-rose-600 to-rose-400'
+                        : 'bg-gradient-to-t from-emerald-600 to-cyan-400'
+                    }`}
+                    style={{ height: `${Math.min(100, barPct)}%` }}
+                  />
+                  <span className="text-[10px] text-slate-400 mt-1 num-tabular">{d.day}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Grafik 2: Analitik Komposisi Pagi / Siang / Malam / Lain-lain */}
+      <section className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-white">Analitik Waktu Makan</h3>
+          <span className="text-xs font-semibold text-cyan-300">
+            Makan {stats.mealPct}% : Lain {stats.otherPct}%
+          </span>
+        </div>
+
+        <div className="space-y-2.5">
+          {[
+            { label: 'Makan Pagi', val: stats.totalMorning, color: '#f59e0b', icon: Coffee },
+            { label: 'Makan Siang', val: stats.totalLunch, color: '#06b6d4', icon: Sun },
+            { label: 'Makan Malam', val: stats.totalDinner, color: '#8b5cf6', icon: Moon },
+            { label: 'Lain-lain', val: stats.totalOther, color: '#ec4899', icon: Package },
+          ].map((slot) => {
+            const Icon = slot.icon;
+            const pct = stats.totalUsed > 0 ? (slot.val / stats.totalUsed) * 100 : 0;
+            return (
+              <div key={slot.label} className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-2 text-slate-200 font-medium">
+                    <Icon className="w-3.5 h-3.5" style={{ color: slot.color }} />
+                    {slot.label}
+                  </span>
+                  <span className="font-bold text-white num-tabular">
+                    {formatRupiah(slot.val, hideBalance)}{' '}
+                    <span className="text-slate-400 font-normal">({pct.toFixed(0)}%)</span>
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{ width: `${pct}%`, backgroundColor: slot.color }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Ringkasan KPI Tambahan (Seperti Header Excel) */}
+        <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-800">
+          <div className="bg-slate-950/60 rounded-xl p-3">
+            <p className="text-[11px] text-slate-400 flex items-center gap-1">
+              <Flame className="w-3.5 h-3.5 text-amber-400" /> Makan Termahal
+            </p>
+            <p className="text-sm font-bold text-white mt-0.5">{stats.expensiveSlot}</p>
+          </div>
+          <div className="bg-slate-950/60 rounded-xl p-3">
+            <p className="text-[11px] text-slate-400 flex items-center gap-1">
+              {stats.diffVsTarget >= 0 ? (
+                <TrendingDown className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <TrendingUp className="w-3.5 h-3.5 text-rose-400" />
+              )}
+              Selisih vs Target
+            </p>
+            <p
+              className={`text-sm font-bold mt-0.5 num-tabular ${
+                stats.diffVsTarget >= 0 ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {stats.diffVsTarget >= 0 ? '+' : ''}
+              {formatRupiah(Math.round(stats.diffVsTarget), hideBalance)}
+            </p>
+          </div>
+          <div className="bg-slate-950/60 rounded-xl p-3">
+            <p className="text-[11px] text-slate-400">Hari Terboros</p>
+            <p className="text-sm font-bold text-rose-300 mt-0.5 num-tabular">
+              {formatRupiah(stats.maxDay, hideBalance)}
+            </p>
+          </div>
+          <div className="bg-slate-950/60 rounded-xl p-3">
+            <p className="text-[11px] text-slate-400">Hari Terhemat</p>
+            <p className="text-sm font-bold text-emerald-300 mt-0.5 num-tabular">
+              {formatRupiah(stats.minDay, hideBalance)}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Daftar Catatan Harian (Tanggal 1 - 31) */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-white">Catatan Harian</h3>
+          <button
+            onClick={() => setShowAllDays((v) => !v)}
+            className="text-xs font-semibold text-cyan-400"
+          >
+            {showAllDays ? 'Tampilkan Terisi Saja' : 'Tampilkan Semua Hari'}
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          {visibleDays.length === 0 ? (
+            <div className="glass-card rounded-2xl p-6 text-center text-xs text-slate-400">
+              Belum ada catatan di bulan ini. Pilih "Tampilkan Semua Hari" untuk mulai mengisi.
+            </div>
+          ) : (
+            visibleDays.map((item) => (
+              <div
+                key={item.date}
+                onClick={() => openEditDay(item)}
+                className={`glass-card rounded-2xl p-3.5 cursor-pointer active:scale-[0.99] transition border ${
+                  item.totalDaily > 0
+                    ? item.isOver
+                      ? 'border-rose-500/35'
+                      : 'border-emerald-500/25'
+                    : 'border-slate-800/80 opacity-80'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center font-bold num-tabular ${
+                        item.totalDaily > 0
+                          ? item.isOver
+                            ? 'bg-rose-500/20 text-rose-300'
+                            : 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      <span className="text-sm leading-none">{String(item.day).padStart(2, '0')}</span>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-white">{item.dayName}</p>
+                      <p className="text-xs text-slate-400 num-tabular">
+                        Sisa: {formatRupiah(item.remainingBudget, hideBalance)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <p
+                      className={`text-sm font-bold num-tabular ${
+                        item.totalDaily === 0
+                          ? 'text-slate-500'
+                          : item.isOver
+                          ? 'text-rose-400'
+                          : 'text-emerald-400'
+                      }`}
+                    >
+                      {item.totalDaily > 0 ? formatRupiah(item.totalDaily, hideBalance) : 'Ketuk isi'}
+                    </p>
+                    {item.totalDaily > 0 && (
+                      <p className="text-[11px] text-slate-400">
+                        Sub Makan: {formatRupiah(item.subTotalMeal, hideBalance)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Rincian 4 Slot (Pagi, Siang, Malam, Lain) jika sudah terisi */}
+                {item.totalDaily > 0 && (
+                  <div className="grid grid-cols-4 gap-1.5 mt-3 pt-2.5 border-t border-slate-800/80 text-center">
+                    <div className="bg-slate-950/60 rounded-lg py-1 px-1">
+                      <p className="text-[10px] text-amber-400">Pagi</p>
+                      <p className="text-[11px] font-semibold text-white num-tabular truncate">
+                        {item.morning ? `${(item.morning / 1000).toFixed(0)}rb` : '-'}
+                      </p>
+                    </div>
+                    <div className="bg-slate-950/60 rounded-lg py-1 px-1">
+                      <p className="text-[10px] text-cyan-400">Siang</p>
+                      <p className="text-[11px] font-semibold text-white num-tabular truncate">
+                        {item.lunch ? `${(item.lunch / 1000).toFixed(0)}rb` : '-'}
+                      </p>
+                    </div>
+                    <div className="bg-slate-950/60 rounded-lg py-1 px-1">
+                      <p className="text-[10px] text-violet-400">Malam</p>
+                      <p className="text-[11px] font-semibold text-white num-tabular truncate">
+                        {item.dinner ? `${(item.dinner / 1000).toFixed(0)}rb` : '-'}
+                      </p>
+                    </div>
+                    <div className="bg-slate-950/60 rounded-lg py-1 px-1">
+                      <p className="text-[10px] text-pink-400">Lain</p>
+                      <p className="text-[11px] font-semibold text-white num-tabular truncate">
+                        {item.other ? `${(item.other / 1000).toFixed(0)}rb` : '-'}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {item.note && (
+                  <p className="text-xs text-slate-400 mt-2 truncate">Catatan: {item.note}</p>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      {/* Modal Input Cepat Pagi / Siang / Malam / Lain-lain */}
+      {editingDay && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center">
+          <div className="w-full max-w-md bg-slate-900 rounded-t-3xl border-t border-slate-700/60 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <Utensils className="w-4 h-4 text-cyan-400" />
+                  {editingDay.dayName}, {editingDay.date.slice(8, 10)}
+                </h2>
+                <p className="text-xs text-slate-400">Isi pengeluaran makan & lainnya</p>
+              </div>
+              <button
+                onClick={() => setEditingDay(null)}
+                className="p-2 rounded-xl bg-slate-800 text-slate-300"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveDay} className="space-y-3.5">
+              {/* 4 Input Slot */}
+              <div className="grid grid-cols-2 gap-2.5">
+                {[
+                  { key: 'morning', label: 'Makan Pagi', color: 'focus:border-amber-400' },
+                  { key: 'lunch', label: 'Makan Siang', color: 'focus:border-cyan-400' },
+                  { key: 'dinner', label: 'Makan Malam', color: 'focus:border-violet-400' },
+                  { key: 'other', label: 'Lain-lain', color: 'focus:border-pink-400' },
+                ].map((f) => (
+                  <div key={f.key}>
+                    <label className="text-xs font-medium text-slate-300 block mb-1">
+                      {f.label}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={formatNum(editingDay[f.key])}
+                      onFocus={() => setActiveField(f.key)}
+                      onChange={(e) =>
+                        setEditingDay({
+                          ...editingDay,
+                          [f.key]: e.target.value.replace(/\D/g, ''),
+                        })
+                      }
+                      className={`w-full rounded-xl bg-slate-950 border px-3 py-2.5 text-sm font-bold text-white num-tabular focus:outline-none ${
+                        activeField === f.key ? 'border-cyan-400' : 'border-slate-800'
+                      } ${f.color}`}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Tombol Tambah Cepat ke Kolom Aktif */}
+              <div>
+                <p className="text-[11px] text-slate-400 mb-1.5">
+                  Tambah cepat ke kolom aktif:
+                </p>
+                <div className="grid grid-cols-4 gap-2">
+                  {QUICK_ADD.map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => addQuickToField(amt)}
+                      className="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-cyan-300 active:scale-95 transition"
+                    >
+                      +{amt / 1000}rb
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-slate-300 block mb-1">
+                  Catatan (Opsional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Contoh: Nasi padang + es teh"
+                  value={editingDay.note}
+                  onChange={(e) => setEditingDay({ ...editingDay, note: e.target.value })}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-sm shadow-lg"
+              >
+                Simpan Catatan Hari Ini
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

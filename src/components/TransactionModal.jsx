@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { X, ArrowRight } from 'lucide-react';
-import { db, addTransaction } from '../db/database';
+import { db, addTransaction, updateTransaction } from '../db/database';
 import { getIcon } from '../utils/format';
 
 function getTodayString() {
@@ -12,11 +12,25 @@ function getTodayString() {
   return `${y}-${m}-${d}`;
 }
 
-export default function TransactionModal({ isOpen, onClose }) {
+const QUICK_AMOUNTS = [
+  { label: '+10rb', value: 10000 },
+  { label: '+50rb', value: 50000 },
+  { label: '+100rb', value: 100000 },
+  { label: '+500rb', value: 500000 },
+];
+
+export default function TransactionModal({
+  isOpen,
+  onClose,
+  editingTx = null,
+  defaultType = 'expense',
+}) {
   const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
   const categories = useLiveQuery(() => db.categories.toArray()) || [];
 
-  const [type, setType] = useState('expense'); // 'expense' | 'income' | 'transfer'
+  const isEdit = Boolean(editingTx);
+
+  const [type, setType] = useState('expense');
   const [rawAmount, setRawAmount] = useState('');
   const [walletId, setWalletId] = useState('');
   const [toWalletId, setToWalletId] = useState('');
@@ -28,30 +42,47 @@ export default function TransactionModal({ isOpen, onClose }) {
 
   const filteredCategories = categories.filter((c) => c.type === type);
 
-  // Set default pilihan dompet & kategori saat modal dibuka atau tipe berubah
+  // Inisialisasi data saat modal dibuka (Mode Tambah vs Mode Edit)
   useEffect(() => {
     if (!isOpen) return;
     setError('');
-    if (wallets.length > 0 && !walletId) {
-      setWalletId(String(wallets[0].id));
-    }
-    if (wallets.length > 1 && !toWalletId) {
-      setToWalletId(String(wallets[1].id));
-    }
-  }, [isOpen, wallets, walletId, toWalletId]);
 
-  useEffect(() => {
-    if (type !== 'transfer' && filteredCategories.length > 0) {
-      const exists = filteredCategories.some((c) => String(c.id) === String(categoryId));
-      if (!exists) setCategoryId(String(filteredCategories[0].id));
+    if (editingTx) {
+      setType(editingTx.type || 'expense');
+      setRawAmount(String(editingTx.amount || ''));
+      setWalletId(String(editingTx.walletId || wallets[0]?.id || ''));
+      setToWalletId(String(editingTx.toWalletId || wallets[1]?.id || wallets[0]?.id || ''));
+      setCategoryId(editingTx.categoryId ? String(editingTx.categoryId) : '');
+      setDate(editingTx.date || getTodayString());
+      setNote(editingTx.note || '');
+    } else {
+      setType(defaultType || 'expense');
+      setRawAmount('');
+      setWalletId(wallets[0]?.id ? String(wallets[0].id) : '');
+      setToWalletId(wallets[1]?.id ? String(wallets[1].id) : wallets[0]?.id ? String(wallets[0].id) : '');
+      setCategoryId('');
+      setDate(getTodayString());
+      setNote('');
     }
-  }, [type, filteredCategories, categoryId]);
+  }, [isOpen, editingTx, defaultType, wallets]);
+
+  // Pastikan kategori terpilih cocok dengan tipe transaksi
+  useEffect(() => {
+    if (!isOpen || type === 'transfer' || filteredCategories.length === 0) return;
+    const exists = filteredCategories.some((c) => String(c.id) === String(categoryId));
+    if (!exists) setCategoryId(String(filteredCategories[0].id));
+  }, [isOpen, type, filteredCategories, categoryId]);
 
   if (!isOpen) return null;
 
   const handleAmountChange = (e) => {
-    const digits = e.target.value.replace(/\D/g, '');
-    setRawAmount(digits);
+    setRawAmount(e.target.value.replace(/\D/g, ''));
+    setError('');
+  };
+
+  const handleAddQuickAmount = (val) => {
+    const current = Number(rawAmount) || 0;
+    setRawAmount(String(current + val));
     setError('');
   };
 
@@ -79,23 +110,23 @@ export default function TransactionModal({ isOpen, onClose }) {
       return;
     }
 
+    const payload = {
+      type,
+      amount: numericAmount,
+      categoryId: type === 'transfer' ? null : Number(categoryId),
+      walletId: Number(walletId),
+      toWalletId: type === 'transfer' ? Number(toWalletId) : null,
+      date,
+      note,
+    };
+
     try {
       setIsSaving(true);
-      await addTransaction({
-        type,
-        amount: numericAmount,
-        categoryId: type === 'transfer' ? null : Number(categoryId),
-        walletId: Number(walletId),
-        toWalletId: type === 'transfer' ? Number(toWalletId) : null,
-        date,
-        note,
-      });
-
-      // Reset form & tutup modal
-      setRawAmount('');
-      setNote('');
-      setDate(getTodayString());
-      setError('');
+      if (isEdit) {
+        await updateTransaction(editingTx.id, payload);
+      } else {
+        await addTransaction(payload);
+      }
       onClose();
     } catch (err) {
       setError(err.message || 'Gagal menyimpan transaksi.');
@@ -105,17 +136,18 @@ export default function TransactionModal({ isOpen, onClose }) {
   };
 
   const tabs = [
-    { id: 'expense', label: 'Keluar', activeClass: 'bg-rose-500 text-white' },
-    { id: 'income', label: 'Masuk', activeClass: 'bg-emerald-500 text-slate-950' },
-    { id: 'transfer', label: 'Transfer', activeClass: 'bg-sky-500 text-slate-950' },
+    { id: 'expense', label: 'Keluar', activeClass: 'bg-rose-500 text-white shadow-lg shadow-rose-500/25' },
+    { id: 'income', label: 'Masuk', activeClass: 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25' },
+    { id: 'transfer', label: 'Transfer', activeClass: 'bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/25' },
   ];
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center">
-      <div className="w-full max-w-md bg-slate-900 rounded-t-3xl border-t border-slate-800 max-h-[92vh] flex flex-col">
-        {/* Header Modal */}
+      <div className="w-full max-w-md bg-slate-900/95 backdrop-blur-xl rounded-t-3xl border-t border-slate-700/60 max-h-[92vh] flex flex-col animate-sheet">
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
-          <h2 className="text-base font-bold text-white">Catat Transaksi</h2>
+          <h2 className="text-base font-bold text-white">
+            {isEdit ? 'Edit Transaksi' : 'Catat Transaksi'}
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -126,7 +158,6 @@ export default function TransactionModal({ isOpen, onClose }) {
           </button>
         </div>
 
-        {/* Form Scrollable */}
         <form onSubmit={handleSubmit} className="overflow-y-auto px-5 pb-6 space-y-4">
           {/* Switcher Tipe */}
           <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-950 border border-slate-800">
@@ -138,7 +169,7 @@ export default function TransactionModal({ isOpen, onClose }) {
                   setType(tab.id);
                   setError('');
                 }}
-                className={`py-2 rounded-xl text-xs font-semibold transition ${
+                className={`py-2 rounded-xl text-xs font-bold transition ${
                   type === tab.id ? tab.activeClass : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -147,11 +178,20 @@ export default function TransactionModal({ isOpen, onClose }) {
             ))}
           </div>
 
-          {/* Input Nominal */}
-          <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4">
-            <label className="text-[11px] font-medium text-slate-400 block mb-1">
-              Nominal
-            </label>
+          {/* Input Nominal + Tombol Cepat */}
+          <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-medium text-slate-400">Nominal</label>
+              {rawAmount && (
+                <button
+                  type="button"
+                  onClick={() => setRawAmount('')}
+                  className="text-[10px] text-slate-500 hover:text-rose-400"
+                >
+                  Hapus angka
+                </button>
+              )}
+            </div>
             <div className="flex items-center gap-2">
               <span className="text-xl font-bold text-slate-500">Rp</span>
               <input
@@ -160,9 +200,21 @@ export default function TransactionModal({ isOpen, onClose }) {
                 placeholder="0"
                 value={formattedAmount}
                 onChange={handleAmountChange}
-                className="w-full bg-transparent text-3xl font-bold text-white focus:outline-none placeholder:text-slate-700"
-                autoFocus
+                className="w-full bg-transparent text-3xl font-bold text-white num-tabular focus:outline-none placeholder:text-slate-700"
+                autoFocus={!isEdit}
               />
+            </div>
+            <div className="flex gap-1.5 pt-1">
+              {QUICK_AMOUNTS.map((q) => (
+                <button
+                  key={q.value}
+                  type="button"
+                  onClick={() => handleAddQuickAmount(q.value)}
+                  className="flex-1 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-cyan-500/40 text-[11px] font-semibold text-cyan-300 active:scale-95 transition"
+                >
+                  {q.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -171,34 +223,30 @@ export default function TransactionModal({ isOpen, onClose }) {
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <div>
                 <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
-                  Dari Dompet
+                  Dari Kartu
                 </label>
                 <select
                   value={walletId}
                   onChange={(e) => setWalletId(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500"
                 >
                   {wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
+                    <option key={w.id} value={w.id}>{w.name}</option>
                   ))}
                 </select>
               </div>
-              <ArrowRight className="w-4 h-4 text-slate-500 mt-5" />
+              <ArrowRight className="w-4 h-4 text-cyan-400 mt-5" />
               <div>
                 <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
-                  Ke Dompet
+                  Ke Kartu
                 </label>
                 <select
                   value={toWalletId}
                   onChange={(e) => setToWalletId(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500"
                 >
                   {wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
+                    <option key={w.id} value={w.id}>{w.name}</option>
                   ))}
                 </select>
               </div>
@@ -206,9 +254,9 @@ export default function TransactionModal({ isOpen, onClose }) {
           ) : (
             <div>
               <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
-                Dompet
+                Kartu / Dompet
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {wallets.map((w) => {
                   const selected = String(w.id) === String(walletId);
                   return (
@@ -216,13 +264,13 @@ export default function TransactionModal({ isOpen, onClose }) {
                       key={w.id}
                       type="button"
                       onClick={() => setWalletId(String(w.id))}
-                      className={`p-2.5 rounded-xl border text-left transition ${
+                      className={`px-3.5 py-2.5 rounded-xl border text-left shrink-0 transition ${
                         selected
-                          ? 'bg-emerald-500/15 border-emerald-500 text-white'
+                          ? 'bg-cyan-500/15 border-cyan-400 text-white'
                           : 'bg-slate-950 border-slate-800 text-slate-400'
                       }`}
                     >
-                      <p className="text-xs font-semibold truncate">{w.name}</p>
+                      <p className="text-xs font-semibold">{w.name}</p>
                     </button>
                   );
                 })}
@@ -230,7 +278,7 @@ export default function TransactionModal({ isOpen, onClose }) {
             </div>
           )}
 
-          {/* Pilihan Kategori (Khusus Masuk & Keluar) */}
+          {/* Pilihan Kategori */}
           {type !== 'transfer' && (
             <div>
               <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
@@ -247,7 +295,7 @@ export default function TransactionModal({ isOpen, onClose }) {
                       onClick={() => setCategoryId(String(cat.id))}
                       className={`flex flex-col items-center gap-1.5 p-2.5 rounded-xl border transition ${
                         selected
-                          ? 'bg-slate-800 border-emerald-500 text-white'
+                          ? 'bg-slate-800 border-cyan-400 text-white'
                           : 'bg-slate-950 border-slate-800/80 text-slate-400'
                       }`}
                     >
@@ -277,19 +325,19 @@ export default function TransactionModal({ isOpen, onClose }) {
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-500"
               />
             </div>
             <div>
               <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
-                Catatan (Opsional)
+                Catatan
               </label>
               <input
                 type="text"
-                placeholder="Contoh: Makan siang"
+                placeholder="Contoh: Kopi"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500 placeholder:text-slate-600"
+                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-500 placeholder:text-slate-600"
               />
             </div>
           </div>
@@ -303,9 +351,9 @@ export default function TransactionModal({ isOpen, onClose }) {
           <button
             type="submit"
             disabled={isSaving}
-            className="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-bold text-sm transition disabled:opacity-50"
+            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 active:scale-[0.99] transition disabled:opacity-50"
           >
-            {isSaving ? 'Menyimpan...' : 'Simpan Transaksi'}
+            {isSaving ? 'Menyimpan...' : isEdit ? 'Simpan Perubahan' : 'Simpan Transaksi'}
           </button>
         </form>
       </div>

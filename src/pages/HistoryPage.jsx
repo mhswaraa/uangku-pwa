@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Search, ChevronLeft, ChevronRight, Trash2, ArrowLeftRight
+  Search, ChevronLeft, ChevronRight, Trash2, Pencil, ArrowLeftRight
 } from 'lucide-react';
 import { db, deleteTransaction } from '../db/database';
 import { formatRupiah, getCurrentMonthPrefix, getIcon } from '../utils/format';
@@ -29,7 +29,7 @@ function formatGroupDate(dateStr) {
   });
 }
 
-export default function HistoryPage() {
+export default function HistoryPage({ onEditTx }) {
   const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
   const categories = useLiveQuery(() => db.categories.toArray()) || [];
   const transactions = useLiveQuery(() =>
@@ -40,7 +40,7 @@ export default function HistoryPage() {
   const hideBalance = hideSetting?.value || false;
 
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthPrefix());
-  const [filterType, setFilterType] = useState('all'); // 'all' | 'expense' | 'income' | 'transfer'
+  const [filterType, setFilterType] = useState('all');
   const [search, setSearch] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
@@ -53,7 +53,6 @@ export default function HistoryPage() {
     [categories]
   );
 
-  // Filter berdasarkan bulan, jenis, dan pencarian
   const filteredTx = useMemo(() => {
     const q = search.trim().toLowerCase();
     return transactions.filter((tx) => {
@@ -75,7 +74,6 @@ export default function HistoryPage() {
     });
   }, [transactions, selectedMonth, filterType, search, categoryMap, walletMap]);
 
-  // Ringkasan bulanan
   const monthIncome = filteredTx
     .filter((t) => t.type === 'income')
     .reduce((s, t) => s + t.amount, 0);
@@ -83,7 +81,6 @@ export default function HistoryPage() {
     .filter((t) => t.type === 'expense')
     .reduce((s, t) => s + t.amount, 0);
 
-  // Kelompokkan transaksi per tanggal
   const groupedByDate = useMemo(() => {
     const groups = {};
     for (const tx of filteredTx) {
@@ -106,14 +103,13 @@ export default function HistoryPage() {
   ];
 
   return (
-    <div className="space-y-4 pb-4">
-      {/* Header & Pemilih Bulan */}
+    <div className="space-y-4 pb-4 animate-page">
       <header className="flex items-center justify-between pt-2">
         <h1 className="text-xl font-bold text-white">Riwayat</h1>
-        <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-xl p-1">
+        <div className="flex items-center gap-1 glass-card rounded-xl p-1">
           <button
             onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70"
             aria-label="Bulan Sebelumnya"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -123,7 +119,7 @@ export default function HistoryPage() {
           </span>
           <button
             onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70"
             aria-label="Bulan Berikutnya"
           >
             <ChevronRight className="w-4 h-4" />
@@ -133,21 +129,21 @@ export default function HistoryPage() {
 
       {/* Ringkasan Bulan */}
       <div className="grid grid-cols-3 gap-2">
-        <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800">
+        <div className="p-3 rounded-2xl glass-card">
           <p className="text-[10px] text-slate-400">Masuk</p>
-          <p className="text-xs font-bold text-emerald-400 mt-0.5 truncate">
+          <p className="text-xs font-bold text-emerald-400 mt-0.5 truncate num-tabular">
             {formatRupiah(monthIncome, hideBalance)}
           </p>
         </div>
-        <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800">
+        <div className="p-3 rounded-2xl glass-card">
           <p className="text-[10px] text-slate-400">Keluar</p>
-          <p className="text-xs font-bold text-rose-400 mt-0.5 truncate">
+          <p className="text-xs font-bold text-rose-400 mt-0.5 truncate num-tabular">
             {formatRupiah(monthExpense, hideBalance)}
           </p>
         </div>
-        <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800">
+        <div className="p-3 rounded-2xl glass-card">
           <p className="text-[10px] text-slate-400">Selisih</p>
-          <p className="text-xs font-bold text-slate-100 mt-0.5 truncate">
+          <p className="text-xs font-bold text-white mt-0.5 truncate num-tabular">
             {formatRupiah(monthIncome - monthExpense, hideBalance)}
           </p>
         </div>
@@ -159,10 +155,10 @@ export default function HistoryPage() {
           <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Cari catatan, kategori, dompet..."
+            placeholder="Cari catatan, kategori, kartu..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl glass-card text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
           />
         </div>
 
@@ -171,10 +167,10 @@ export default function HistoryPage() {
             <button
               key={f.id}
               onClick={() => setFilterType(f.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-medium shrink-0 transition ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${
                 filterType === f.id
-                  ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'bg-slate-900 border border-slate-800 text-slate-400'
+                  ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950'
+                  : 'glass-card text-slate-400'
               }`}
             >
               {f.label}
@@ -183,9 +179,9 @@ export default function HistoryPage() {
         </div>
       </div>
 
-      {/* Daftar Transaksi per Tanggal */}
+      {/* Daftar Transaksi */}
       {groupedByDate.length === 0 ? (
-        <div className="rounded-2xl bg-slate-900/60 border border-dashed border-slate-800 p-10 text-center">
+        <div className="glass-card rounded-2xl p-10 text-center">
           <p className="text-sm font-medium text-slate-300">Tidak ada transaksi</p>
           <p className="text-xs text-slate-500 mt-1">
             Belum ada catatan untuk bulan atau filter ini.
@@ -209,10 +205,7 @@ export default function HistoryPage() {
                 const isConfirming = confirmDeleteId === tx.id;
 
                 return (
-                  <div
-                    key={tx.id}
-                    className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800/80 space-y-2"
-                  >
+                  <div key={tx.id} className="p-3.5 rounded-2xl glass-card space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-3 min-w-0">
                         <div
@@ -222,10 +215,10 @@ export default function HistoryPage() {
                           <Icon className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-slate-100 truncate">
+                          <p className="text-sm font-semibold text-slate-100 truncate">
                             {isTransfer
                               ? `${fromWallet?.name || 'Dompet'} → ${toWallet?.name || 'Dompet'}`
-                              : cat?.name || 'Transaksi'}
+                              : cat?.name || tx.note || 'Transaksi'}
                           </p>
                           <p className="text-xs text-slate-400 truncate">
                             {fromWallet?.name}
@@ -234,34 +227,40 @@ export default function HistoryPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0">
                         <p
-                          className={`text-sm font-semibold ${
+                          className={`text-sm font-bold mr-1 num-tabular ${
                             tx.type === 'income'
                               ? 'text-emerald-400'
                               : tx.type === 'expense'
                               ? 'text-rose-400'
-                              : 'text-sky-400'
+                              : 'text-cyan-400'
                           }`}
                         >
                           {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}
                           {formatRupiah(tx.amount, hideBalance)}
                         </p>
                         <button
+                          onClick={() => onEditTx(tx)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-300 hover:bg-cyan-500/10 transition"
+                          aria-label="Edit"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
                           onClick={() => setConfirmDeleteId(isConfirming ? null : tx.id)}
                           className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition"
                           aria-label="Hapus"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
 
-                    {/* Konfirmasi Hapus Inline */}
                     {isConfirming && (
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
                         <span className="text-xs text-rose-300">
-                          Hapus transaksi & kembalikan saldo?
+                          Hapus & kembalikan saldo?
                         </span>
                         <div className="flex gap-2">
                           <button

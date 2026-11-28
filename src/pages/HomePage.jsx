@@ -1,17 +1,28 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Eye, EyeOff, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Plus } from 'lucide-react';
+import {
+  Eye, EyeOff, Settings, ArrowDownLeft, ArrowUpRight,
+  ArrowLeftRight, Plus, Target, Handshake, Sparkles
+} from 'lucide-react';
 import { db } from '../db/database';
 import { formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon } from '../utils/format';
 import AtmCard from '../components/AtmCard';
 import WalletModal from '../components/WalletModal';
 
-export default function HomePage({ onGoHistory }) {
+export default function HomePage({
+  onGoHistory,
+  onGoPlan,
+  onGoSettings,
+  onQuickAdd,
+  onEditTx,
+}) {
   const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
   const categories = useLiveQuery(() => db.categories.toArray()) || [];
   const transactions = useLiveQuery(() =>
     db.transactions.orderBy('date').reverse().toArray()
   ) || [];
+  const debts = useLiveQuery(() => db.debts.toArray()) || [];
+  const goals = useLiveQuery(() => db.goals.toArray()) || [];
   const hideSetting = useLiveQuery(() => db.settings.get('hideBalance'));
 
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
@@ -33,79 +44,175 @@ export default function HomePage({ onGoHistory }) {
     setIsWalletModalOpen(true);
   };
 
-  const totalBalance = wallets.reduce((sum, w) => sum + (Number(w.balance) || 0), 0);
   const currentMonth = getCurrentMonthPrefix();
 
-  const monthlyIncome = transactions
-    .filter((t) => t.type === 'income' && t.date?.startsWith(currentMonth))
-    .reduce((sum, t) => sum + t.amount, 0);
+  const { totalCash, totalPayable, totalReceivable, netWorth, monthlyIncome, monthlyExpense, savingRate } =
+    useMemo(() => {
+      const cash = wallets.reduce((sum, w) => sum + (Number(w.balance) || 0), 0);
+      let payable = 0;
+      let receivable = 0;
+      for (const d of debts) {
+        if (d.status !== 'paid') {
+          const rem = Math.max(0, d.amount - (d.paidAmount || 0));
+          if (d.type === 'payable') payable += rem;
+          else receivable += rem;
+        }
+      }
+      const inc = transactions
+        .filter((t) => t.type === 'income' && t.date?.startsWith(currentMonth))
+        .reduce((s, t) => s + t.amount, 0);
+      const exp = transactions
+        .filter((t) => t.type === 'expense' && t.date?.startsWith(currentMonth))
+        .reduce((s, t) => s + t.amount, 0);
 
-  const monthlyExpense = transactions
-    .filter((t) => t.type === 'expense' && t.date?.startsWith(currentMonth))
-    .reduce((sum, t) => sum + t.amount, 0);
+      const rate = inc > 0 ? Math.round(((inc - exp) / inc) * 100) : 0;
 
+      return {
+        totalCash: cash,
+        totalPayable: payable,
+        totalReceivable: receivable,
+        netWorth: cash + receivable - payable,
+        monthlyIncome: inc,
+        monthlyExpense: exp,
+        savingRate: rate,
+      };
+    }, [wallets, debts, transactions, currentMonth]);
+
+  const activeGoalsCount = goals.filter((g) => g.savedAmount < g.targetAmount).length;
   const recentTx = transactions.slice(0, 5);
   const categoryMap = Object.fromEntries(categories.map((c) => [c.id, c]));
   const walletMap = Object.fromEntries(wallets.map((w) => [w.id, w]));
 
+  const healthLabel =
+    monthlyIncome === 0
+      ? 'Siap Mencatat'
+      : savingRate >= 30
+      ? `Sangat Sehat (${savingRate}%)`
+      : savingRate >= 10
+      ? `Sehat (${savingRate}%)`
+      : savingRate >= 0
+      ? `Waspada (${savingRate}%)`
+      : `Defisit (${savingRate}%)`;
+
+  const healthBadgeClass =
+    monthlyIncome === 0
+      ? 'bg-slate-800/80 text-slate-300 border-slate-700'
+      : savingRate >= 20
+      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
+      : savingRate >= 0
+      ? 'bg-amber-500/20 text-amber-300 border-amber-400/30'
+      : 'bg-rose-500/20 text-rose-300 border-rose-400/30';
+
   return (
-    <div className="space-y-6 pb-4">
+    <div className="space-y-6 pb-4 animate-page">
       {/* Header */}
       <header className="flex items-center justify-between pt-2">
         <div>
-          <p className="text-xs text-slate-400">Keuangan Pribadi</p>
-          <h1 className="text-xl font-bold tracking-tight text-white">UangKu</h1>
+          <p className="text-[11px] uppercase tracking-widest text-cyan-400 font-semibold">
+            UangKu v2
+          </p>
+          <h1 className="text-xl font-bold tracking-tight text-white">Ringkasan</h1>
         </div>
-        <button
-          onClick={toggleHideBalance}
-          className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white active:scale-95 transition"
-          aria-label="Sembunyikan Saldo"
-        >
-          {hideBalance ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={toggleHideBalance}
+            className="p-2.5 rounded-xl glass-card text-slate-300 hover:text-white active:scale-95 transition"
+            aria-label="Sembunyikan Saldo"
+          >
+            {hideBalance ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={onGoSettings}
+            className="p-2.5 rounded-xl glass-card text-slate-300 hover:text-cyan-300 active:scale-95 transition"
+            aria-label="Setelan"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
-      {/* Kartu Total Saldo */}
-      <section className="rounded-3xl bg-gradient-to-br from-emerald-600 via-emerald-700 to-slate-900 p-5 shadow-xl border border-emerald-500/20">
-        <p className="text-xs font-medium text-emerald-100/80">Total Saldo Semua Kartu</p>
-        <h2 className="text-3xl font-bold text-white mt-1 tracking-tight">
-          {formatRupiah(totalBalance, hideBalance)}
-        </h2>
+      {/* Hero Card: Kekayaan Bersih & Arus Kas */}
+      <section className="relative rounded-3xl p-5 overflow-hidden border border-cyan-400/25 shadow-[0_12px_40px_rgba(6,182,212,0.16)] bg-gradient-to-br from-slate-900 via-emerald-950/80 to-cyan-950/70">
+        <div className="absolute -right-12 -top-12 w-40 h-40 rounded-full bg-cyan-400/15 blur-2xl pointer-events-none" />
+        <div className="absolute -left-10 -bottom-12 w-36 h-36 rounded-full bg-emerald-400/15 blur-2xl pointer-events-none" />
 
-        <div className="grid grid-cols-2 gap-3 mt-5 pt-4 border-t border-white/10">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center text-emerald-200 shrink-0">
-              <ArrowDownLeft className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] text-emerald-100/75">Pemasukan</p>
-              <p className="text-sm font-semibold text-white truncate">
-                {formatRupiah(monthlyIncome, hideBalance)}
-              </p>
-            </div>
+        <div className="relative z-10">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-cyan-100/80">Total Saldo Kas</p>
+            <span className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border ${healthBadgeClass}`}>
+              {healthLabel}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center text-rose-200 shrink-0">
-              <ArrowUpRight className="w-5 h-5" />
+          <h2 className="text-3xl font-extrabold text-white mt-1.5 tracking-tight num-tabular">
+            {formatRupiah(totalCash, hideBalance)}
+          </h2>
+
+          {(totalPayable > 0 || totalReceivable > 0) && (
+            <p className="text-[11px] text-slate-300/85 mt-1 num-tabular">
+              Kekayaan Bersih: <span className="font-semibold text-cyan-300">{formatRupiah(netWorth, hideBalance)}</span>
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-3 mt-5 pt-4 border-t border-white/10">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/25 flex items-center justify-center text-emerald-300 shrink-0">
+                <ArrowDownLeft className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] text-slate-300/75">Pemasukan</p>
+                <p className="text-sm font-bold text-white truncate num-tabular">
+                  {formatRupiah(monthlyIncome, hideBalance)}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-[11px] text-emerald-100/75">Pengeluaran</p>
-              <p className="text-sm font-semibold text-white truncate">
-                {formatRupiah(monthlyExpense, hideBalance)}
-              </p>
+
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/25 flex items-center justify-center text-rose-300 shrink-0">
+                <ArrowUpRight className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] text-slate-300/75">Pengeluaran</p>
+                <p className="text-sm font-bold text-white truncate num-tabular">
+                  {formatRupiah(monthlyExpense, hideBalance)}
+                </p>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Carousel Visual Kartu ATM & Dompet */}
+      {/* Aksi Cepat (Quick Actions) */}
+      <section className="grid grid-cols-4 gap-2">
+        {[
+          { label: 'Keluar', icon: ArrowUpRight, color: 'text-rose-400 bg-rose-500/15', onClick: () => onQuickAdd('expense') },
+          { label: 'Masuk', icon: ArrowDownLeft, color: 'text-emerald-400 bg-emerald-500/15', onClick: () => onQuickAdd('income') },
+          { label: 'Transfer', icon: ArrowLeftRight, color: 'text-cyan-400 bg-cyan-500/15', onClick: () => onQuickAdd('transfer') },
+          { label: 'Rencana', icon: Target, color: 'text-violet-400 bg-violet-500/15', onClick: onGoPlan },
+        ].map((act) => {
+          const Icon = act.icon;
+          return (
+            <button
+              key={act.label}
+              onClick={act.onClick}
+              className="glass-card rounded-2xl py-3 flex flex-col items-center gap-1.5 active:scale-95 transition"
+            >
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${act.color}`}>
+                <Icon className="w-4 h-4" />
+              </div>
+              <span className="text-[11px] font-semibold text-slate-200">{act.label}</span>
+            </button>
+          );
+        })}
+      </section>
+
+      {/* Carousel Kartu ATM & Dompet */}
       <section>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-semibold text-slate-200">Kartu ATM & Dompet</h3>
           <button
             onClick={openAddWallet}
-            className="flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300"
+            className="flex items-center gap-1 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
           >
             <Plus className="w-3.5 h-3.5" /> Tambah
           </button>
@@ -121,12 +228,11 @@ export default function HomePage({ onGoHistory }) {
             />
           ))}
 
-          {/* Kartu Tambah Baru di ujung kanan */}
           <button
             onClick={openAddWallet}
-            className="min-w-[120px] h-[155px] rounded-2xl border-2 border-dashed border-slate-800 bg-slate-900/40 hover:bg-slate-900 text-slate-400 hover:text-emerald-400 flex flex-col items-center justify-center gap-2 shrink-0 snap-center transition"
+            className="min-w-[120px] h-[155px] rounded-2xl border-2 border-dashed border-slate-700/80 glass-card text-slate-400 hover:text-cyan-400 flex flex-col items-center justify-center gap-2 shrink-0 snap-center transition"
           >
-            <div className="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-full bg-slate-800/90 flex items-center justify-center">
               <Plus className="w-5 h-5" />
             </div>
             <span className="text-xs font-medium">Tambah Kartu</span>
@@ -134,14 +240,43 @@ export default function HomePage({ onGoHistory }) {
         </div>
       </section>
 
-      {/* Transaksi Terakhir */}
+      {/* Ringkasan Mini Hutang & Target */}
+      <section className="grid grid-cols-2 gap-2.5">
+        <button
+          onClick={onGoPlan}
+          className="glass-card rounded-2xl p-3.5 text-left active:scale-[0.98] transition"
+        >
+          <div className="flex items-center justify-between text-rose-400">
+            <Handshake className="w-4 h-4" />
+            <span className="text-[10px] font-semibold text-slate-400">Hutang Aktif</span>
+          </div>
+          <p className="text-sm font-bold text-white mt-2 num-tabular truncate">
+            {formatRupiah(totalPayable, hideBalance)}
+          </p>
+        </button>
+
+        <button
+          onClick={onGoPlan}
+          className="glass-card rounded-2xl p-3.5 text-left active:scale-[0.98] transition"
+        >
+          <div className="flex items-center justify-between text-cyan-400">
+            <Sparkles className="w-4 h-4" />
+            <span className="text-[10px] font-semibold text-slate-400">Target Aktif</span>
+          </div>
+          <p className="text-sm font-bold text-white mt-2">
+            {activeGoalsCount} Impian
+          </p>
+        </button>
+      </section>
+
+      {/* Transaksi Terakhir (Ketuk untuk Edit) */}
       <section>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-semibold text-slate-200">Transaksi Terakhir</h3>
           {transactions.length > 0 && (
             <button
               onClick={onGoHistory}
-              className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
+              className="text-xs font-semibold text-cyan-400 hover:text-cyan-300"
             >
               Lihat Semua
             </button>
@@ -149,7 +284,7 @@ export default function HomePage({ onGoHistory }) {
         </div>
 
         {recentTx.length === 0 ? (
-          <div className="rounded-2xl bg-slate-900/60 border border-dashed border-slate-800 p-8 text-center">
+          <div className="glass-card rounded-2xl p-8 text-center">
             <p className="text-sm font-medium text-slate-300">Belum ada transaksi</p>
             <p className="text-xs text-slate-500 mt-1">
               Tekan tombol + di bawah untuk mulai mencatat.
@@ -168,7 +303,8 @@ export default function HomePage({ onGoHistory }) {
               return (
                 <div
                   key={tx.id}
-                  className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-900 border border-slate-800/80"
+                  onClick={() => onEditTx(tx)}
+                  className="glass-card flex items-center justify-between p-3.5 rounded-2xl cursor-pointer active:scale-[0.99] transition"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
@@ -178,10 +314,10 @@ export default function HomePage({ onGoHistory }) {
                       <Icon className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-100 truncate">
+                      <p className="text-sm font-semibold text-slate-100 truncate">
                         {isTransfer
                           ? `${fromWallet?.name || 'Dompet'} → ${toWallet?.name || 'Dompet'}`
-                          : cat?.name || 'Transaksi'}
+                          : cat?.name || tx.note || 'Transaksi'}
                       </p>
                       <p className="text-xs text-slate-400 truncate">
                         {formatDateShort(tx.date)} • {tx.note || fromWallet?.name}
@@ -190,12 +326,12 @@ export default function HomePage({ onGoHistory }) {
                   </div>
 
                   <p
-                    className={`text-sm font-semibold shrink-0 ml-2 ${
+                    className={`text-sm font-bold shrink-0 ml-2 num-tabular ${
                       tx.type === 'income'
                         ? 'text-emerald-400'
                         : tx.type === 'expense'
                         ? 'text-rose-400'
-                        : 'text-sky-400'
+                        : 'text-cyan-400'
                     }`}
                   >
                     {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}

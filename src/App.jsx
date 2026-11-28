@@ -5,56 +5,87 @@ import BottomNav from './components/BottomNav';
 import TransactionModal from './components/TransactionModal';
 import PinLock from './components/PinLock';
 import HomePage from './pages/HomePage';
+import DailyMealPage from './pages/DailyMealPage';
 import HistoryPage from './pages/HistoryPage';
+import PlanPage from './pages/PlanPage';
 import StatsPage from './pages/StatsPage';
 import SettingsPage from './pages/SettingsPage';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('home');
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isTxModalOpen, setIsTxModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState(null);
+  const [defaultTxType, setDefaultTxType] = useState('expense');
   const [isUnlocked, setIsUnlocked] = useState(false);
 
-  // null = masih memuat dari IndexedDB, '' = tidak ada PIN, '1234' = PIN aktif
   const savedPin = useLiveQuery(async () => {
     const row = await db.settings.get('pin');
     return row?.value || '';
   }, [], null);
 
-  // Tunggu pembacaan awal IndexedDB agar layar tidak berkedip
   if (savedPin === null) {
-    return <div className="min-h-screen bg-slate-950" />;
+    return <div className="min-h-screen cyber-bg" />;
   }
 
-  // Tampilkan layar kunci jika PIN aktif dan sesi belum dibuka
   if (savedPin && !isUnlocked) {
     return <PinLock correctPin={savedPin} onUnlock={() => setIsUnlocked(true)} />;
   }
 
+  const openAddTx = (type = 'expense') => {
+    setEditingTx(null);
+    setDefaultTxType(type);
+    setIsTxModalOpen(true);
+  };
+
+  const openEditTx = (tx) => {
+    setEditingTx(tx);
+    setIsTxModalOpen(true);
+  };
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <main className="max-w-md mx-auto min-h-screen px-4 pt-4 pb-24">
+    <div className="min-h-screen cyber-bg text-slate-100">
+      <main className="max-w-md mx-auto min-h-screen px-4 pt-4 pb-28">
         {activeTab === 'home' && (
-          <HomePage onGoHistory={() => setActiveTab('history')} />
+          <HomePage
+            onGoHistory={() => setActiveTab('history')}
+            onGoPlan={() => setActiveTab('plan')}
+            onGoStats={() => setActiveTab('stats')}
+            onGoSettings={() => setActiveTab('settings')}
+            onQuickAdd={openAddTx}
+            onEditTx={openEditTx}
+          />
         )}
 
-        {activeTab === 'history' && <HistoryPage />}
+        {activeTab === 'meals' && <DailyMealPage />}
+
+        {activeTab === 'history' && <HistoryPage onEditTx={openEditTx} />}
+
+        {activeTab === 'plan' && <PlanPage />}
 
         {activeTab === 'stats' && <StatsPage />}
 
         {activeTab === 'settings' && (
-          <SettingsPage onLockNow={() => setIsUnlocked(false)} />
+          <SettingsPage
+            onLockNow={() => setIsUnlocked(false)}
+            onBack={() => setActiveTab('home')}
+          />
         )}
       </main>
 
       <BottomNav
         activeTab={activeTab}
         onChangeTab={setActiveTab}
-        onOpenAdd={() => setIsAddModalOpen(true)}
+        onOpenAdd={() => openAddTx('expense')}
       />
 
       <TransactionModal
-        isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
+        isOpen={isTxModalOpen}
+        onClose={() => {
+          setIsTxModalOpen(false);
+          setEditingTx(null);
+        }}
+        editingTx={editingTx}
+        defaultType={defaultTxType}
       />
     </div>
   );
