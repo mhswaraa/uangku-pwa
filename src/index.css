@@ -1,0 +1,7 @@
+@import "tailwindcss";
+
+/* Mencegah efek pull-to-refresh bawaan browser agar terasa seperti aplikasi native */
+html, body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
