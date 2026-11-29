@@ -1,24 +1,46 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Handshake, Target, CalendarClock, Plus, Trash2, CheckCircle2,
-  X, ArrowUpRight, ArrowDownLeft, Sparkles, Clock
+  X, ArrowUpRight, ArrowDownLeft, Sparkles, Clock, PieChart,
+  ChevronLeft, ChevronRight, Pencil, AlertTriangle
 } from 'lucide-react';
 import {
   db, addDebt, payDebtInstallment, addGoal, topupGoal, addTransaction
 } from '../db/database';
-import { formatRupiah, formatDateShort, getCurrentMonthPrefix } from '../utils/format';
+import { formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon } from '../utils/format';
 
 const GOAL_COLORS = ['#06b6d4', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#3b82f6'];
+const BUDGET_QUICK_AMOUNTS = [
+  { label: '+100rb', value: 100000 },
+  { label: '+250rb', value: 250000 },
+  { label: '+500rb', value: 500000 },
+  { label: '+1jt', value: 1000000 },
+];
 
 function getTodayStr() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
-export default function PlanPage() {
+function shiftMonth(monthStr, delta) {
+  const [y, m] = monthStr.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatMonthLabel(monthStr) {
+  const [y, m] = monthStr.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('id-ID', {
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export default function PlanPage({ initialTab = 'budget' }) {
   const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
   const categories = useLiveQuery(() => db.categories.toArray()) || [];
+  const transactions = useLiveQuery(() => db.transactions.toArray()) || [];
   const debts = useLiveQuery(() => db.debts.orderBy('createdAt').reverse().toArray()) || [];
   const goals = useLiveQuery(() => db.goals.orderBy('createdAt').reverse().toArray()) || [];
   const recurring = useLiveQuery(() => db.recurring.orderBy('dueDay').toArray()) || [];
@@ -28,15 +50,29 @@ export default function PlanPage() {
   const currentMonth = getCurrentMonthPrefix();
   const todayStr = getTodayStr();
 
-  const [subTab, setSubTab] = useState('debts'); // 'debts' | 'goals' | 'recurring'
+  const [subTab, setSubTab] = useState(initialTab); // 'budget' | 'debts' | 'goals' | 'recurring'
+  const [budgetMonth, setBudgetMonth] = useState(currentMonth);
+  const [budgetFilter, setBudgetFilter] = useState('all'); // 'all' | 'active' | 'warn'
   const [debtFilter, setDebtFilter] = useState('active'); // 'active' | 'paid'
 
+  useEffect(() => {
+    if (initialTab) setSubTab(initialTab);
+  }, [initialTab]);
+
   // Modal state
-  const [modalMode, setModalMode] = useState(null); // 'addDebt' | 'payDebt' | 'addGoal' | 'topupGoal' | 'addRecurring'
+  const [modalMode, setModalMode] = useState(null); // 'editBudget' | 'addBudgetCat' | 'addDebt' | 'payDebt' | 'addGoal' | 'topupGoal' | 'addRecurring'
   const [selectedItem, setSelectedItem] = useState(null);
   const [error, setError] = useState('');
 
   // Form states
+  const [budgetForm, setBudgetForm] = useState({ categoryId: '', amount: '' });
+  const [newBudgetCatForm, setNewBudgetCatForm] = useState({
+    mode: 'existing', // 'existing' | 'new'
+    categoryId: '',
+    name: '',
+    amount: '',
+    color: '#f43f5e',
+  });
   const [debtForm, setDebtForm] = useState({
     type: 'payable', person: '', amount: '', dueDate: '', note: '', syncWallet: true, walletId: ''
   });
@@ -50,9 +86,84 @@ export default function PlanPage() {
   });
 
   const defaultWalletId = wallets[0]?.id ? String(wallets[0].id) : '';
-  const defaultExpCatId = categories.find((c) => c.type === 'expense')?.id
-    ? String(categories.find((c) => c.type === 'expense').id)
-    : '';
+  const expenseCategories = useMemo(
+    () => categories.filter((c) => c.type === 'expense'),
+    [categories]
+  );
+  const defaultExpCatId = expenseCategories[0]?.id ? String(expenseCategories[0].id) : '';
+
+  // Ringkasan Alokasi Budget per Kategori pada bulan terpilih
+  const {
+    totalAllocated,
+    totalBudgetedSpent,
+    totalMonthIncome,
+    unallocatedIncome,
+    budgetItems,
+    filteredBudgetItems,
+    overBudgetCount,
+  } = useMemo(() => {
+    const spentByCat = {};
+    let monthInc = 0;
+
+    for (const tx of transactions) {
+      if (!tx.date?.startsWith(budgetMonth)) continue;
+      if (tx.type === 'expense' && tx.categoryId) {
+        spentByCat[tx.categoryId] = (spentByCat[tx.categoryId] || 0) + (Number(tx.amount) || 0);
+      } else if (tx.type === 'income') {
+        monthInc += Number(tx.amount) || 0;
+      }
+    }
+
+    let allocated = 0;
+    let budgetedSpent = 0;
+    let overCount = 0;
+
+    const items = expenseCategories
+      .map((cat) => {
+        const budget = Number(cat.budget) || 0;
+        const spent = spentByCat[cat.id] || 0;
+        const ratio = budget > 0 ? (spent / budget) * 100 : 0;
+        const isOver = budget > 0 && spent > budget;
+        const isWarn = budget > 0 && ratio >= 80 && !isOver;
+
+        if (budget > 0) {
+          allocated += budget;
+          budgetedSpent += spent;
+        }
+        if (isOver) overCount += 1;
+
+        return {
+          ...cat,
+          budget,
+          spent,
+          remaining: budget - spent,
+          ratio,
+          isOver,
+          isWarn,
+        };
+      })
+      .sort((a, b) => {
+        if (a.budget > 0 && b.budget === 0) return -1;
+        if (a.budget === 0 && b.budget > 0) return 1;
+        return b.ratio - a.ratio || b.budget - a.budget;
+      });
+
+    const filtered = items.filter((item) => {
+      if (budgetFilter === 'active') return item.budget > 0;
+      if (budgetFilter === 'warn') return item.isOver || item.isWarn;
+      return true;
+    });
+
+    return {
+      totalAllocated: allocated,
+      totalBudgetedSpent: budgetedSpent,
+      totalMonthIncome: monthInc,
+      unallocatedIncome: monthInc - allocated,
+      budgetItems: items,
+      filteredBudgetItems: filtered,
+      overBudgetCount: overCount,
+    };
+  }, [expenseCategories, transactions, budgetMonth, budgetFilter]);
 
   // Ringkasan Hutang & Piutang aktif
   const { totalPayable, totalReceivable, filteredDebts } = useMemo(() => {
@@ -86,6 +197,73 @@ export default function PlanPage() {
     setModalMode(null);
     setSelectedItem(null);
     setError('');
+  };
+
+  // --- HANDLERS ALOKASI BUDGET ---
+  const openEditBudget = (cat) => {
+    setSelectedItem(cat);
+    setBudgetForm({
+      categoryId: String(cat.id),
+      amount: cat.budget ? String(cat.budget) : '',
+    });
+    setError('');
+    setModalMode('editBudget');
+  };
+
+  const openAddBudgetModal = () => {
+    const unbudgeted = expenseCategories.find((c) => !(Number(c.budget) > 0));
+    setNewBudgetCatForm({
+      mode: unbudgeted ? 'existing' : 'new',
+      categoryId: unbudgeted ? String(unbudgeted.id) : defaultExpCatId,
+      name: '',
+      amount: '',
+      color: '#f43f5e',
+    });
+    setError('');
+    setModalMode('addBudgetCat');
+  };
+
+  const handleSaveEditBudget = async (e) => {
+    e.preventDefault();
+    const numeric = Number(budgetForm.amount) || 0;
+    await db.categories.update(selectedItem.id, { budget: numeric });
+    closeModal();
+  };
+
+  const handleResetBudget = async () => {
+    if (!selectedItem) return;
+    await db.categories.update(selectedItem.id, { budget: 0 });
+    closeModal();
+  };
+
+  const handleSaveAddBudget = async (e) => {
+    e.preventDefault();
+    const numeric = Number(newBudgetCatForm.amount) || 0;
+    if (numeric <= 0) {
+      setError('Masukkan nominal alokasi lebih dari 0.');
+      return;
+    }
+
+    if (newBudgetCatForm.mode === 'existing') {
+      if (!newBudgetCatForm.categoryId) {
+        setError('Pilih kategori terlebih dahulu.');
+        return;
+      }
+      await db.categories.update(Number(newBudgetCatForm.categoryId), { budget: numeric });
+    } else {
+      if (!newBudgetCatForm.name.trim()) {
+        setError('Nama kategori wajib diisi.');
+        return;
+      }
+      await db.categories.add({
+        name: newBudgetCatForm.name.trim(),
+        type: 'expense',
+        color: newBudgetCatForm.color || '#f43f5e',
+        icon: 'ShoppingBag',
+        budget: numeric,
+      });
+    }
+    closeModal();
   };
 
   // --- HANDLERS HUTANG ---
@@ -221,6 +399,9 @@ export default function PlanPage() {
   };
 
   const formatNumInput = (val) => (val ? Number(val).toLocaleString('id-ID') : '');
+  const totalBudgetPct =
+    totalAllocated > 0 ? Math.min(100, (totalBudgetedSpent / totalAllocated) * 100) : 0;
+  const isTotalOver = totalAllocated > 0 && totalBudgetedSpent > totalAllocated;
 
   return (
     <div className="space-y-5 pb-4 animate-page">
@@ -234,7 +415,8 @@ export default function PlanPage() {
         </div>
         <button
           onClick={() => {
-            if (subTab === 'debts') openAddDebt();
+            if (subTab === 'budget') openAddBudgetModal();
+            else if (subTab === 'debts') openAddDebt();
             else if (subTab === 'goals') openAddGoal();
             else openAddRecurring();
           }}
@@ -244,9 +426,10 @@ export default function PlanPage() {
         </button>
       </header>
 
-      {/* Sub-Tab Switcher */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl glass-card">
+      {/* Sub-Tab Switcher (4 Tab) */}
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl glass-card">
         {[
+          { id: 'budget', label: 'Alokasi', icon: PieChart },
           { id: 'debts', label: 'Hutang', icon: Handshake },
           { id: 'goals', label: 'Target', icon: Target },
           { id: 'recurring', label: 'Rutin', icon: CalendarClock },
@@ -257,7 +440,7 @@ export default function PlanPage() {
             <button
               key={tab.id}
               onClick={() => setSubTab(tab.id)}
-              className={`py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+              className={`py-2.5 rounded-xl text-[11px] font-semibold flex flex-col items-center justify-center gap-1 transition ${
                 active
                   ? 'bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 text-cyan-300 border border-cyan-500/30'
                   : 'text-slate-400 hover:text-slate-200'
@@ -269,6 +452,226 @@ export default function PlanPage() {
           );
         })}
       </div>
+
+      {/* ================================================= */}
+      {/* TAB 0: ALOKASI ANGGARAN PER KATEGORI              */}
+      {/* ================================================= */}
+      {subTab === 'budget' && (
+        <div className="space-y-4">
+          {/* Pemilih Bulan */}
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-300">Periode Realisasi</span>
+            <div className="flex items-center gap-1 glass-card rounded-xl p-1">
+              <button
+                onClick={() => setBudgetMonth((m) => shiftMonth(m, -1))}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70"
+                aria-label="Bulan Sebelumnya"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-semibold text-slate-200 px-2 min-w-[88px] text-center">
+                {formatMonthLabel(budgetMonth)}
+              </span>
+              <button
+                onClick={() => setBudgetMonth((m) => shiftMonth(m, 1))}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70"
+                aria-label="Bulan Berikutnya"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Kartu Ringkasan Total Alokasi */}
+          <div className="glass-card rounded-2xl p-4 space-y-3 border-cyan-500/20">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] text-slate-400">Terpakai dari Total Alokasi</p>
+                <p className="text-xl font-extrabold text-white mt-0.5 num-tabular">
+                  {formatRupiah(totalBudgetedSpent, hideBalance)}
+                </p>
+                <p className="text-xs text-slate-400 mt-0.5 num-tabular">
+                  dari anggaran {formatRupiah(totalAllocated, hideBalance)}
+                </p>
+              </div>
+              <span
+                className={`text-sm font-black px-2.5 py-1 rounded-xl num-tabular ${
+                  isTotalOver
+                    ? 'bg-rose-500/20 text-rose-300'
+                    : totalBudgetPct >= 80
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'bg-emerald-500/20 text-emerald-300'
+                }`}
+              >
+                {totalAllocated > 0 ? Math.round((totalBudgetedSpent / totalAllocated) * 100) : 0}%
+              </span>
+            </div>
+
+            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  isTotalOver
+                    ? 'bg-rose-500'
+                    : totalBudgetPct >= 80
+                    ? 'bg-amber-400'
+                    : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+                }`}
+                style={{ width: `${totalBudgetPct}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-800/80">
+              <div>
+                <p className="text-[10px] text-slate-400">
+                  {isTotalOver ? 'Melebihi Anggaran' : 'Sisa Anggaran'}
+                </p>
+                <p
+                  className={`text-xs font-bold mt-0.5 num-tabular truncate ${
+                    isTotalOver ? 'text-rose-400' : 'text-emerald-400'
+                  }`}
+                >
+                  {formatRupiah(Math.abs(totalAllocated - totalBudgetedSpent), hideBalance)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400">
+                  {totalMonthIncome > 0 ? 'Pemasukan Blm Dialokasi' : 'Pemasukan Bulan Ini'}
+                </p>
+                <p
+                  className={`text-xs font-bold mt-0.5 num-tabular truncate ${
+                    totalMonthIncome > 0 && unallocatedIncome < 0
+                      ? 'text-amber-400'
+                      : 'text-cyan-300'
+                  }`}
+                >
+                  {totalMonthIncome > 0
+                    ? formatRupiah(unallocatedIncome, hideBalance)
+                    : formatRupiah(0, hideBalance)}
+                </p>
+              </div>
+            </div>
+
+            {overBudgetCount > 0 && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/25 text-rose-300 text-xs font-medium">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{overBudgetCount} kategori melebihi batas anggaran bulan ini.</span>
+              </div>
+            )}
+          </div>
+
+          {/* Filter Cepat */}
+          <div className="flex gap-2">
+            {[
+              { id: 'all', label: `Semua (${budgetItems.length})` },
+              {
+                id: 'active',
+                label: `Dianggarkan (${budgetItems.filter((i) => i.budget > 0).length})`,
+              },
+              {
+                id: 'warn',
+                label: `Waspada (${budgetItems.filter((i) => i.isOver || i.isWarn).length})`,
+              },
+            ].map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setBudgetFilter(f.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                  budgetFilter === f.id
+                    ? 'bg-slate-100 text-slate-950'
+                    : 'glass-card text-slate-400'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Daftar Budget per Kategori */}
+          {filteredBudgetItems.length === 0 ? (
+            <div className="glass-card rounded-2xl p-8 text-center">
+              <p className="text-sm font-medium text-slate-300">Belum ada kategori di filter ini</p>
+              <p className="text-xs text-slate-500 mt-1">
+                Tekan tombol Tambah atau ketuk Atur pada kategori untuk menetapkan budget.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredBudgetItems.map((cat) => {
+                const Icon = getIcon(cat.icon);
+                const barColor = cat.isOver
+                  ? 'bg-rose-500'
+                  : cat.isWarn
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-400';
+
+                return (
+                  <div key={cat.id} className="glass-card rounded-2xl p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: `${cat.color}20`, color: cat.color }}
+                        >
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="text-sm font-bold text-white truncate">{cat.name}</h3>
+                            {cat.isOver && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
+                                OVER
+                              </span>
+                            )}
+                            {cat.isWarn && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                                {Math.round(cat.ratio)}%
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-400 num-tabular truncate">
+                            {cat.budget > 0
+                              ? `${formatRupiah(cat.spent, hideBalance)} / ${formatRupiah(cat.budget, hideBalance)}`
+                              : `Terpakai ${formatRupiah(cat.spent, hideBalance)} • Belum diatur`}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => openEditBudget(cat)}
+                        className="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-cyan-300 text-xs font-semibold flex items-center gap-1 shrink-0 transition"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        {cat.budget > 0 ? 'Ubah' : 'Atur'}
+                      </button>
+                    </div>
+
+                    {cat.budget > 0 && (
+                      <div className="space-y-1">
+                        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+                            style={{ width: `${Math.min(cat.ratio, 100)}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] num-tabular">
+                          <span className={cat.isOver ? 'text-rose-400 font-semibold' : 'text-slate-400'}>
+                            {cat.isOver
+                              ? `Lebih ${formatRupiah(Math.abs(cat.remaining), hideBalance)}`
+                              : `Sisa ${formatRupiah(cat.remaining, hideBalance)}`}
+                          </span>
+                          <span className="text-slate-400 font-semibold">
+                            {Math.round(cat.ratio)}%
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ================================================= */}
       {/* TAB 1: HUTANG & PIUTANG                           */}
@@ -368,7 +771,6 @@ export default function PlanPage() {
                       </div>
                     </div>
 
-                    {/* Progress Bar */}
                     <div className="space-y-1">
                       <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
                         <div
@@ -384,7 +786,6 @@ export default function PlanPage() {
                       </div>
                     </div>
 
-                    {/* Aksi */}
                     <div className="flex items-center justify-end gap-2 pt-1">
                       <button
                         onClick={() => db.debts.delete(d.id)}
@@ -599,6 +1000,8 @@ export default function PlanPage() {
           <div className="w-full max-w-md bg-slate-900 rounded-t-3xl border-t border-slate-700/60 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-bold text-white">
+                {modalMode === 'editBudget' && `Alokasi: ${selectedItem?.name}`}
+                {modalMode === 'addBudgetCat' && 'Tambah Alokasi Anggaran'}
                 {modalMode === 'addDebt' && 'Catat Hutang / Piutang'}
                 {modalMode === 'payDebt' &&
                   (selectedItem?.type === 'payable' ? 'Bayar Cicilan Hutang' : 'Terima Pembayaran')}
@@ -613,6 +1016,185 @@ export default function PlanPage() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* FORM EDIT BUDGET KATEGORI */}
+            {modalMode === 'editBudget' && (
+              <form onSubmit={handleSaveEditBudget} className="space-y-3.5">
+                <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5">
+                  <label className="text-[11px] text-slate-400 block">
+                    Batas Anggaran Bulanan (Rp)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="0"
+                    value={formatNumInput(budgetForm.amount)}
+                    onChange={(e) =>
+                      setBudgetForm({ ...budgetForm, amount: e.target.value.replace(/\D/g, '') })
+                    }
+                    className="w-full bg-transparent text-2xl font-bold text-white num-tabular focus:outline-none"
+                    autoFocus
+                  />
+                  <div className="flex gap-1.5">
+                    {BUDGET_QUICK_AMOUNTS.map((q) => (
+                      <button
+                        key={q.value}
+                        type="button"
+                        onClick={() =>
+                          setBudgetForm((prev) => ({
+                            ...prev,
+                            amount: String((Number(prev.amount) || 0) + q.value),
+                          }))
+                        }
+                        className="flex-1 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-cyan-300"
+                      >
+                        {q.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex gap-2">
+                  {selectedItem?.budget > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetBudget}
+                      className="px-4 py-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold"
+                    >
+                      Hapus Batas
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="flex-1 py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+                  >
+                    Simpan Alokasi
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* FORM TAMBAH ALOKASI / KATEGORI BARU */}
+            {modalMode === 'addBudgetCat' && (
+              <form onSubmit={handleSaveAddBudget} className="space-y-3.5">
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setNewBudgetCatForm({ ...newBudgetCatForm, mode: 'existing' })}
+                    className={`py-2 rounded-lg text-xs font-bold ${
+                      newBudgetCatForm.mode === 'existing'
+                        ? 'bg-cyan-500 text-slate-950'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    Kategori Ada
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewBudgetCatForm({ ...newBudgetCatForm, mode: 'new' })}
+                    className={`py-2 rounded-lg text-xs font-bold ${
+                      newBudgetCatForm.mode === 'new'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    Kategori Baru
+                  </button>
+                </div>
+
+                {newBudgetCatForm.mode === 'existing' ? (
+                  <select
+                    value={newBudgetCatForm.categoryId}
+                    onChange={(e) =>
+                      setNewBudgetCatForm({ ...newBudgetCatForm, categoryId: e.target.value })
+                    }
+                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white"
+                  >
+                    {expenseCategories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.budget > 0 ? `(Saat ini: ${formatRupiah(c.budget)})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <>
+                    <input
+                      type="text"
+                      placeholder="Nama kategori (contoh: Bensin, Kopi, Skincare)"
+                      value={newBudgetCatForm.name}
+                      onChange={(e) =>
+                        setNewBudgetCatForm({ ...newBudgetCatForm, name: e.target.value })
+                      }
+                      className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white"
+                    />
+                    <div>
+                      <label className="text-[11px] text-slate-400 block mb-1.5">Warna Kategori</label>
+                      <div className="flex gap-2.5">
+                        {['#f43f5e', '#f59e0b', '#06b6d4', '#8b5cf6', '#10b981', '#ec4899'].map(
+                          (c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              onClick={() => setNewBudgetCatForm({ ...newBudgetCatForm, color: c })}
+                              className={`w-7 h-7 rounded-full transition ${
+                                newBudgetCatForm.color === c
+                                  ? 'ring-2 ring-white scale-110'
+                                  : 'opacity-70'
+                              }`}
+                              style={{ backgroundColor: c }}
+                            />
+                          )
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5">
+                  <label className="text-[11px] text-slate-400 block">
+                    Nominal Alokasi Bulanan (Rp)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="0"
+                    value={formatNumInput(newBudgetCatForm.amount)}
+                    onChange={(e) =>
+                      setNewBudgetCatForm({
+                        ...newBudgetCatForm,
+                        amount: e.target.value.replace(/\D/g, ''),
+                      })
+                    }
+                    className="w-full bg-transparent text-2xl font-bold text-white num-tabular focus:outline-none"
+                  />
+                  <div className="flex gap-1.5">
+                    {BUDGET_QUICK_AMOUNTS.map((q) => (
+                      <button
+                        key={q.value}
+                        type="button"
+                        onClick={() =>
+                          setNewBudgetCatForm((prev) => ({
+                            ...prev,
+                            amount: String((Number(prev.amount) || 0) + q.value),
+                          }))
+                        }
+                        className="flex-1 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-cyan-300"
+                      >
+                        {q.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {error && <p className="text-xs text-rose-400">{error}</p>}
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+                >
+                  Simpan Alokasi
+                </button>
+              </form>
+            )}
 
             {/* FORM TAMBAH HUTANG / PIUTANG */}
             {modalMode === 'addDebt' && (
@@ -890,7 +1472,7 @@ export default function PlanPage() {
                     onChange={(e) =>
                       setRecForm({ ...recForm, amount: e.target.value.replace(/\D/g, '') })
                     }
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-sm font-bold text-white"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-bold text-white"
                   />
                   <input
                     type="number"

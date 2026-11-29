@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Eye, EyeOff, Settings, ArrowDownLeft, ArrowUpRight,
-  ArrowLeftRight, Plus, Target, Handshake, Sparkles
+  ArrowLeftRight, Plus, Target, Handshake, Sparkles, PieChart, AlertTriangle
 } from 'lucide-react';
 import { db } from '../db/database';
 import { formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon } from '../utils/format';
@@ -12,6 +12,8 @@ import WalletModal from '../components/WalletModal';
 export default function HomePage({
   onGoHistory,
   onGoPlan,
+  onGoBudget,
+  onGoStats,
   onGoSettings,
   onQuickAdd,
   onEditTx,
@@ -78,6 +80,35 @@ export default function HomePage({
       };
     }, [wallets, debts, transactions, currentMonth]);
 
+    const budgetSummary = useMemo(() => {
+    const spentByCat = {};
+    for (const tx of transactions) {
+      if (tx.type === 'expense' && tx.date?.startsWith(currentMonth) && tx.categoryId) {
+        spentByCat[tx.categoryId] = (spentByCat[tx.categoryId] || 0) + (Number(tx.amount) || 0);
+      }
+    }
+
+    let totalBudget = 0;
+    let totalSpent = 0;
+    let overCount = 0;
+    let budgetedCount = 0;
+
+    for (const c of categories) {
+      if (c.type !== 'expense') continue;
+      const b = Number(c.budget) || 0;
+      if (b > 0) {
+        const s = spentByCat[c.id] || 0;
+        totalBudget += b;
+        totalSpent += s;
+        budgetedCount += 1;
+        if (s > b) overCount += 1;
+      }
+    }
+
+    const pct = totalBudget > 0 ? Math.min(100, (totalSpent / totalBudget) * 100) : 0;
+    return { totalBudget, totalSpent, overCount, budgetedCount, pct };
+  }, [categories, transactions, currentMonth]);
+
   const activeGoalsCount = goals.filter((g) => g.savedAmount < g.targetAmount).length;
   const recentTx = transactions.slice(0, 5);
   const categoryMap = Object.fromEntries(categories.map((c) => [c.id, c]));
@@ -120,6 +151,13 @@ export default function HomePage({
             aria-label="Sembunyikan Saldo"
           >
             {hideBalance ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={onGoStats}
+            className="p-2.5 rounded-xl glass-card text-slate-300 hover:text-cyan-300 active:scale-95 transition"
+            aria-label="Statistik"
+          >
+            <PieChart className="w-4 h-4" />
           </button>
           <button
             onClick={onGoSettings}
@@ -238,6 +276,59 @@ export default function HomePage({
             <span className="text-xs font-medium">Tambah Kartu</span>
           </button>
         </div>
+      </section>
+      
+      {/* Ringkasan Alokasi Anggaran Bulan Ini */}
+      <section>
+        <button
+          onClick={onGoBudget || onGoPlan}
+          className="w-full glass-card rounded-2xl p-4 text-left space-y-2.5 active:scale-[0.99] transition"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <PieChart className="w-4 h-4 text-cyan-400" />
+              <span className="text-xs font-semibold text-slate-200">Alokasi Anggaran</span>
+            </div>
+            {budgetSummary.overCount > 0 ? (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 flex items-center gap-1">
+                <AlertTriangle className="w-3 h-3" /> {budgetSummary.overCount} Over
+              </span>
+            ) : (
+              <span className="text-[11px] font-semibold text-cyan-400">
+                {budgetSummary.budgetedCount > 0 ? `${Math.round(budgetSummary.pct)}%` : 'Atur'}
+              </span>
+            )}
+          </div>
+
+          {budgetSummary.totalBudget > 0 ? (
+            <>
+              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    budgetSummary.totalSpent > budgetSummary.totalBudget
+                      ? 'bg-rose-500'
+                      : budgetSummary.pct >= 80
+                      ? 'bg-amber-400'
+                      : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+                  }`}
+                  style={{ width: `${budgetSummary.pct}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] num-tabular">
+                <span className="text-slate-300 font-semibold">
+                  {formatRupiah(budgetSummary.totalSpent, hideBalance)}
+                </span>
+                <span className="text-slate-400">
+                  dari {formatRupiah(budgetSummary.totalBudget, hideBalance)}
+                </span>
+              </div>
+            </>
+          ) : (
+            <p className="text-xs text-slate-400">
+              Belum ada alokasi bulanan. Ketuk untuk mengatur budget tiap kategori.
+            </p>
+          )}
+        </button>
       </section>
 
       {/* Ringkasan Mini Hutang & Target */}

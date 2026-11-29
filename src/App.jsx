@@ -13,6 +13,7 @@ import SettingsPage from './pages/SettingsPage';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('home');
+  const [planInitialTab, setPlanInitialTab] = useState('budget');
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
   const [defaultTxType, setDefaultTxType] = useState('expense');
@@ -48,7 +49,14 @@ export default function App() {
         {activeTab === 'home' && (
           <HomePage
             onGoHistory={() => setActiveTab('history')}
-            onGoPlan={() => setActiveTab('plan')}
+            onGoPlan={() => {
+              setPlanInitialTab('debts');
+              setActiveTab('plan');
+            }}
+            onGoBudget={() => {
+              setPlanInitialTab('budget');
+              setActiveTab('plan');
+            }}
             onGoStats={() => setActiveTab('stats')}
             onGoSettings={() => setActiveTab('settings')}
             onQuickAdd={openAddTx}
@@ -60,7 +68,7 @@ export default function App() {
 
         {activeTab === 'history' && <HistoryPage onEditTx={openEditTx} />}
 
-        {activeTab === 'plan' && <PlanPage />}
+        {activeTab === 'plan' && <PlanPage initialTab={planInitialTab} />}
 
         {activeTab === 'stats' && <StatsPage />}
 

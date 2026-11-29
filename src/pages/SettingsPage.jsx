@@ -16,6 +16,7 @@ export default function SettingsPage({ onLockNow }) {
   const [pinInput, setPinInput] = useState('');
   const [newCatName, setNewCatName] = useState('');
   const [newCatType, setNewCatType] = useState('expense');
+  const [newCatBudget, setNewCatBudget] = useState('');
   const [statusMsg, setStatusMsg] = useState(null); // { type: 'ok' | 'err', text: string }
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef(null);
@@ -52,9 +53,10 @@ export default function SettingsPage({ onLockNow }) {
       type: newCatType,
       color: newCatType === 'expense' ? '#f43f5e' : '#10b981',
       icon: newCatType === 'expense' ? 'ShoppingBag' : 'PlusCircle',
-      budget: 0,
+      budget: newCatType === 'expense' ? Number(newCatBudget) || 0 : 0,
     });
     setNewCatName('');
+    setNewCatBudget('');
     notify('ok', 'Kategori baru ditambahkan.');
   };
 
@@ -217,6 +219,7 @@ export default function SettingsPage({ onLockNow }) {
               Matikan PIN
             </button>
           </div>
+          
         )}
       </section>
 
@@ -260,6 +263,16 @@ export default function SettingsPage({ onLockNow }) {
               <Plus className="w-4 h-4" /> Tambah
             </button>
           </div>
+          {newCatType === 'expense' && (
+            <input
+              type="text"
+              inputMode="numeric"
+              placeholder="Alokasi budget bulanan (opsional, Rp)"
+              value={newCatBudget ? Number(newCatBudget).toLocaleString('id-ID') : ''}
+              onChange={(e) => setNewCatBudget(e.target.value.replace(/\D/g, ''))}
+              className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+            />
+          )}
         </form>
       </section>
 

@@ -1,8 +1,20 @@
 @import "tailwindcss";
 
 /* Skala font global lebih besar & nyaman dibaca di layar HP */
+/* Naikkan basis rem (coba 18.5px atau 19px jika ingin lebih lega) */
 html {
-  font-size: 17.5px;
+  font-size: 18.5px;
+}
+
+/* Override teks pixel kecil agar ikut terbaca jelas di HP */
+.text-\[10px\] {
+  font-size: 0.72rem !important;
+  line-height: 1.35 !important;
+}
+
+.text-\[11px\] {
+  font-size: 0.78rem !important;
+  line-height: 1.4 !important;
 }
 
 html, body {
