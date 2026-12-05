@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import { X, Trash2 } from 'lucide-react';
+import { X, Trash2, ArrowDownLeft } from 'lucide-react';
 import { db } from '../db/database';
 import { CARD_THEMES } from './AtmCard';
+import { formatRupiah } from '../utils/format';
 
 const THEME_COLOR_HEX = {
   blue: '#2563eb',
@@ -12,7 +13,7 @@ const THEME_COLOR_HEX = {
   dark: '#334155',
 };
 
-export default function WalletModal({ isOpen, onClose, wallet }) {
+export default function WalletModal({ isOpen, onClose, wallet, onAddIncome }) {
   const isEdit = Boolean(wallet);
 
   const [name, setName] = useState('');
@@ -20,7 +21,6 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
   const [last4, setLast4] = useState('');
   const [holder, setHolder] = useState('');
   const [theme, setTheme] = useState('blue');
-  const [rawBalance, setRawBalance] = useState('0');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -35,14 +35,12 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
         wallet.theme ||
           (wallet.type === 'bank' ? 'blue' : wallet.type === 'ewallet' ? 'purple' : 'emerald')
       );
-      setRawBalance(String(wallet.balance || 0));
     } else {
       setName('');
       setType('bank');
       setLast4('');
       setHolder('');
       setTheme('blue');
-      setRawBalance('0');
     }
   }, [isOpen, wallet]);
 
@@ -55,7 +53,7 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
       return;
     }
 
-    const payload = {
+    const basePayload = {
       name: name.trim(),
       type,
       last4: type === 'cash' ? '' : last4.replace(/\D/g, '').slice(0, 4),
@@ -63,13 +61,16 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
       theme,
       color: THEME_COLOR_HEX[theme] || '#3b82f6',
       icon: type === 'bank' ? 'Landmark' : type === 'ewallet' ? 'Wallet' : 'Banknote',
-      balance: Number(rawBalance) || 0,
     };
 
     if (isEdit) {
-      await db.wallets.update(wallet.id, payload);
+      // Saldo TIDAK diubah di sini agar selalu sinkron dengan riwayat transaksi
+      await db.wallets.update(wallet.id, basePayload);
     } else {
-      await db.wallets.add(payload);
+      await db.wallets.add({
+        ...basePayload,
+        balance: 0,
+      });
     }
     onClose();
   };
@@ -94,7 +95,7 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center">
-      <div className="w-full max-w-md bg-slate-900 rounded-t-3xl border-t border-slate-800 max-h-[90vh] flex flex-col">
+      <div className="w-full max-w-md bg-slate-900 rounded-t-3xl border-t border-slate-700/60 max-h-[90vh] flex flex-col animate-sheet">
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
           <h2 className="text-base font-bold text-white">
             {isEdit ? 'Edit Kartu / Dompet' : 'Tambah Kartu ATM / Dompet'}
@@ -139,11 +140,11 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
               placeholder="Contoh: BCA, BRI, Mandiri, GoPay"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 placeholder:text-slate-600"
+              className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400 placeholder:text-slate-600"
             />
           </div>
 
-          {/* 4 Digit Terakhir & Nama Pemilik (Khusus Bank & E-Wallet) */}
+          {/* 4 Digit Terakhir & Nama Pemilik */}
           {type !== 'cash' && (
             <div className="grid grid-cols-2 gap-2.5">
               <div>
@@ -157,7 +158,7 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
                   placeholder="Contoh: 4821"
                   value={last4}
                   onChange={(e) => setLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-emerald-500 placeholder:text-slate-600"
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-cyan-400 placeholder:text-slate-600"
                 />
               </div>
               <div>
@@ -169,24 +170,34 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
                   placeholder="Contoh: TABUNGAN"
                   value={holder}
                   onChange={(e) => setHolder(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 placeholder:text-slate-600"
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400 placeholder:text-slate-600"
                 />
               </div>
             </div>
           )}
 
-          {/* Saldo Awal / Koreksi Saldo */}
-          <div>
-            <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
-              {isEdit ? 'Saldo Saat Ini (Rp)' : 'Saldo Awal (Rp)'}
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={rawBalance ? Number(rawBalance).toLocaleString('id-ID') : ''}
-              onChange={(e) => setRawBalance(e.target.value.replace(/\D/g, '') || '0')}
-              className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-bold text-white focus:outline-none focus:border-emerald-500"
-            />
+          {/* Info Saldo Read-Only (Tidak Bisa Edit Langsung) */}
+          <div className="rounded-2xl bg-slate-950/90 border border-slate-800 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-400">
+                {isEdit ? 'Saldo Saat Ini' : 'Saldo Awal Kartu Baru'}
+              </span>
+              <span className="text-sm font-bold text-emerald-400 num-tabular">
+                {formatRupiah(isEdit ? wallet.balance : 0)}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Nominal saldo tidak dapat diubah langsung dari kartu. Untuk menambah saldo, catat melalui menu <strong className="text-slate-200">Pemasukan</strong>.
+            </p>
+            {isEdit && onAddIncome && (
+              <button
+                type="button"
+                onClick={onAddIncome}
+                className="w-full py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-500/25 transition"
+              >
+                <ArrowDownLeft className="w-4 h-4" /> Tambah Saldo via Pemasukan
+              </button>
+            )}
           </div>
 
           {/* Pilihan Tema Warna Kartu */}
@@ -202,7 +213,7 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
                   onClick={() => setTheme(key)}
                   className={`p-2 rounded-xl border text-left transition flex items-center gap-2 ${
                     theme === key
-                      ? 'border-emerald-400 bg-slate-800'
+                      ? 'border-cyan-400 bg-slate-800'
                       : 'border-slate-800 bg-slate-950'
                   }`}
                 >
@@ -234,7 +245,7 @@ export default function WalletModal({ isOpen, onClose, wallet }) {
             )}
             <button
               type="submit"
-              className="flex-1 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition"
+              className="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-sm transition"
             >
               {isEdit ? 'Simpan Perubahan' : 'Tambah Kartu'}
             </button>

@@ -80,7 +80,7 @@ export default function HomePage({
       };
     }, [wallets, debts, transactions, currentMonth]);
 
-    const budgetSummary = useMemo(() => {
+  const budgetSummary = useMemo(() => {
     const spentByCat = {};
     for (const tx of transactions) {
       if (tx.type === 'expense' && tx.date?.startsWith(currentMonth) && tx.categoryId) {
@@ -277,7 +277,7 @@ export default function HomePage({
           </button>
         </div>
       </section>
-      
+
       {/* Ringkasan Alokasi Anggaran Bulan Ini */}
       <section>
         <button
@@ -439,6 +439,10 @@ export default function HomePage({
         isOpen={isWalletModalOpen}
         onClose={() => setIsWalletModalOpen(false)}
         wallet={editingWallet}
+        onAddIncome={() => {
+          setIsWalletModalOpen(false);
+          onQuickAdd('income');
+        }}
       />
     </div>
   );

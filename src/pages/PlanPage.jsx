@@ -11,6 +11,7 @@ import {
 import { formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon } from '../utils/format';
 
 const GOAL_COLORS = ['#06b6d4', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#3b82f6'];
+const BUDGET_COLORS = ['#f43f5e', '#f59e0b', '#06b6d4', '#8b5cf6', '#10b981', '#ec4899'];
 const BUDGET_QUICK_AMOUNTS = [
   { label: '+100rb', value: 100000 },
   { label: '+250rb', value: 250000 },
@@ -50,24 +51,29 @@ export default function PlanPage({ initialTab = 'budget' }) {
   const currentMonth = getCurrentMonthPrefix();
   const todayStr = getTodayStr();
 
-  const [subTab, setSubTab] = useState(initialTab); // 'budget' | 'debts' | 'goals' | 'recurring'
+  const [subTab, setSubTab] = useState(initialTab);
   const [budgetMonth, setBudgetMonth] = useState(currentMonth);
-  const [budgetFilter, setBudgetFilter] = useState('all'); // 'all' | 'active' | 'warn'
-  const [debtFilter, setDebtFilter] = useState('active'); // 'active' | 'paid'
+  const [budgetFilter, setBudgetFilter] = useState('all');
+  const [debtFilter, setDebtFilter] = useState('active');
 
   useEffect(() => {
     if (initialTab) setSubTab(initialTab);
   }, [initialTab]);
 
   // Modal state
-  const [modalMode, setModalMode] = useState(null); // 'editBudget' | 'addBudgetCat' | 'addDebt' | 'payDebt' | 'addGoal' | 'topupGoal' | 'addRecurring'
+  const [modalMode, setModalMode] = useState(null);
   const [selectedItem, setSelectedItem] = useState(null);
   const [error, setError] = useState('');
 
   // Form states
-  const [budgetForm, setBudgetForm] = useState({ categoryId: '', amount: '' });
+  const [budgetForm, setBudgetForm] = useState({
+    categoryId: '',
+    name: '',
+    amount: '',
+    color: '#f43f5e',
+  });
   const [newBudgetCatForm, setNewBudgetCatForm] = useState({
-    mode: 'existing', // 'existing' | 'new'
+    mode: 'new',
     categoryId: '',
     name: '',
     amount: '',
@@ -199,12 +205,14 @@ export default function PlanPage({ initialTab = 'budget' }) {
     setError('');
   };
 
-  // --- HANDLERS ALOKASI BUDGET ---
+  // --- HANDLERS ALOKASI BUDGET (CREATE, UPDATE, DELETE) ---
   const openEditBudget = (cat) => {
     setSelectedItem(cat);
     setBudgetForm({
       categoryId: String(cat.id),
+      name: cat.name || '',
       amount: cat.budget ? String(cat.budget) : '',
+      color: cat.color || '#f43f5e',
     });
     setError('');
     setModalMode('editBudget');
@@ -213,7 +221,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
   const openAddBudgetModal = () => {
     const unbudgeted = expenseCategories.find((c) => !(Number(c.budget) > 0));
     setNewBudgetCatForm({
-      mode: unbudgeted ? 'existing' : 'new',
+      mode: 'new',
       categoryId: unbudgeted ? String(unbudgeted.id) : defaultExpCatId,
       name: '',
       amount: '',
@@ -225,8 +233,17 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
   const handleSaveEditBudget = async (e) => {
     e.preventDefault();
+    const trimmedName = budgetForm.name.trim();
+    if (!trimmedName) {
+      setError('Nama anggaran tidak boleh kosong.');
+      return;
+    }
     const numeric = Number(budgetForm.amount) || 0;
-    await db.categories.update(selectedItem.id, { budget: numeric });
+    await db.categories.update(selectedItem.id, {
+      name: trimmedName,
+      budget: numeric,
+      color: budgetForm.color || selectedItem.color || '#f43f5e',
+    });
     closeModal();
   };
 
@@ -236,23 +253,37 @@ export default function PlanPage({ initialTab = 'budget' }) {
     closeModal();
   };
 
+  const handleDeleteBudgetCategory = async () => {
+    if (!selectedItem) return;
+    const usedCount = await db.transactions
+      .where('categoryId')
+      .equals(selectedItem.id)
+      .count();
+    if (usedCount > 0) {
+      setError(`Tidak bisa dihapus permanen karena masih dipakai di ${usedCount} transaksi. Gunakan "Reset Batas" jika hanya ingin menghapus alokasinya.`);
+      return;
+    }
+    await db.categories.delete(selectedItem.id);
+    closeModal();
+  };
+
   const handleSaveAddBudget = async (e) => {
     e.preventDefault();
     const numeric = Number(newBudgetCatForm.amount) || 0;
-    if (numeric <= 0) {
-      setError('Masukkan nominal alokasi lebih dari 0.');
-      return;
-    }
 
     if (newBudgetCatForm.mode === 'existing') {
       if (!newBudgetCatForm.categoryId) {
         setError('Pilih kategori terlebih dahulu.');
         return;
       }
+      if (numeric <= 0) {
+        setError('Masukkan nominal alokasi lebih dari 0.');
+        return;
+      }
       await db.categories.update(Number(newBudgetCatForm.categoryId), { budget: numeric });
     } else {
       if (!newBudgetCatForm.name.trim()) {
-        setError('Nama kategori wajib diisi.');
+        setError('Nama anggaran wajib diisi.');
         return;
       }
       await db.categories.add({
@@ -458,7 +489,6 @@ export default function PlanPage({ initialTab = 'budget' }) {
       {/* ================================================= */}
       {subTab === 'budget' && (
         <div className="space-y-4">
-          {/* Pemilih Bulan */}
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-300">Periode Realisasi</span>
             <div className="flex items-center gap-1 glass-card rounded-xl p-1">
@@ -482,7 +512,6 @@ export default function PlanPage({ initialTab = 'budget' }) {
             </div>
           </div>
 
-          {/* Kartu Ringkasan Total Alokasi */}
           <div className="glass-card rounded-2xl p-4 space-y-3 border-cyan-500/20">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -559,7 +588,6 @@ export default function PlanPage({ initialTab = 'budget' }) {
             )}
           </div>
 
-          {/* Filter Cepat */}
           <div className="flex gap-2">
             {[
               { id: 'all', label: `Semua (${budgetItems.length})` },
@@ -586,12 +614,11 @@ export default function PlanPage({ initialTab = 'budget' }) {
             ))}
           </div>
 
-          {/* Daftar Budget per Kategori */}
           {filteredBudgetItems.length === 0 ? (
             <div className="glass-card rounded-2xl p-8 text-center">
               <p className="text-sm font-medium text-slate-300">Belum ada kategori di filter ini</p>
               <p className="text-xs text-slate-500 mt-1">
-                Tekan tombol Tambah atau ketuk Atur pada kategori untuk menetapkan budget.
+                Tekan tombol Tambah atau ketuk Ubah pada kategori untuk menetapkan budget.
               </p>
             </div>
           ) : (
@@ -641,7 +668,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                         className="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-cyan-300 text-xs font-semibold flex items-center gap-1 shrink-0 transition"
                       >
                         <Pencil className="w-3 h-3" />
-                        {cat.budget > 0 ? 'Ubah' : 'Atur'}
+                        Edit
                       </button>
                     </div>
 
@@ -1000,8 +1027,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
           <div className="w-full max-w-md bg-slate-900 rounded-t-3xl border-t border-slate-700/60 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-bold text-white">
-                {modalMode === 'editBudget' && `Alokasi: ${selectedItem?.name}`}
-                {modalMode === 'addBudgetCat' && 'Tambah Alokasi Anggaran'}
+                {modalMode === 'editBudget' && 'Edit Anggaran'}
+                {modalMode === 'addBudgetCat' && 'Tambah Anggaran Baru'}
                 {modalMode === 'addDebt' && 'Catat Hutang / Piutang'}
                 {modalMode === 'payDebt' &&
                   (selectedItem?.type === 'payable' ? 'Bayar Cicilan Hutang' : 'Terima Pembayaran')}
@@ -1017,13 +1044,58 @@ export default function PlanPage({ initialTab = 'budget' }) {
               </button>
             </div>
 
-            {/* FORM EDIT BUDGET KATEGORI */}
+            {/* FORM EDIT / UPDATE / DELETE ANGGARAN */}
             {modalMode === 'editBudget' && (
               <form onSubmit={handleSaveEditBudget} className="space-y-3.5">
-                <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5">
-                  <label className="text-[11px] text-slate-400 block">
-                    Batas Anggaran Bulanan (Rp)
+                <div>
+                  <label className="text-[11px] text-slate-400 block mb-1.5">
+                    Nama Anggaran
                   </label>
+                  <input
+                    type="text"
+                    placeholder="Contoh: Makan & Minum, Bensin"
+                    value={budgetForm.name}
+                    onChange={(e) => {
+                      setBudgetForm({ ...budgetForm, name: e.target.value });
+                      setError('');
+                    }}
+                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] text-slate-400 block mb-1.5">Warna</label>
+                  <div className="flex gap-2.5">
+                    {BUDGET_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setBudgetForm({ ...budgetForm, color: c })}
+                        className={`w-7 h-7 rounded-full transition ${
+                          budgetForm.color === c ? 'ring-2 ring-white scale-110' : 'opacity-70'
+                        }`}
+                        style={{ backgroundColor: c }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] text-slate-400">
+                      Batas Anggaran Bulanan (Rp)
+                    </label>
+                    {selectedItem?.budget > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleResetBudget}
+                        className="text-[11px] text-amber-400 hover:underline font-semibold"
+                      >
+                        Reset Batas (Rp 0)
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -1033,7 +1105,6 @@ export default function PlanPage({ initialTab = 'budget' }) {
                       setBudgetForm({ ...budgetForm, amount: e.target.value.replace(/\D/g, '') })
                     }
                     className="w-full bg-transparent text-2xl font-bold text-white num-tabular focus:outline-none"
-                    autoFocus
                   />
                   <div className="flex gap-1.5">
                     {BUDGET_QUICK_AMOUNTS.map((q) => (
@@ -1054,33 +1125,55 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   </div>
                 </div>
 
-                <div className="flex gap-2">
-                  {selectedItem?.budget > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleResetBudget}
-                      className="px-4 py-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold"
-                    >
-                      Hapus Batas
-                    </button>
-                  )}
+                {error && (
+                  <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">
+                    {error}
+                  </p>
+                )}
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleDeleteBudgetCategory}
+                    className="px-4 py-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25 flex items-center justify-center gap-1.5 text-xs font-bold"
+                    aria-label="Hapus Anggaran"
+                  >
+                    <Trash2 className="w-4 h-4" /> Hapus
+                  </button>
                   <button
                     type="submit"
-                    className="flex-1 py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+                    className="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-sm"
                   >
-                    Simpan Alokasi
+                    Update Anggaran
                   </button>
                 </div>
               </form>
             )}
 
-            {/* FORM TAMBAH ALOKASI / KATEGORI BARU */}
+            {/* FORM TAMBAH ALOKASI / ANGGARAN BARU */}
             {modalMode === 'addBudgetCat' && (
               <form onSubmit={handleSaveAddBudget} className="space-y-3.5">
                 <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800">
                   <button
                     type="button"
-                    onClick={() => setNewBudgetCatForm({ ...newBudgetCatForm, mode: 'existing' })}
+                    onClick={() => {
+                      setNewBudgetCatForm({ ...newBudgetCatForm, mode: 'new' });
+                      setError('');
+                    }}
+                    className={`py-2 rounded-lg text-xs font-bold ${
+                      newBudgetCatForm.mode === 'new'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    Anggaran Baru
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewBudgetCatForm({ ...newBudgetCatForm, mode: 'existing' });
+                      setError('');
+                    }}
                     className={`py-2 rounded-lg text-xs font-bold ${
                       newBudgetCatForm.mode === 'existing'
                         ? 'bg-cyan-500 text-slate-950'
@@ -1088,17 +1181,6 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     }`}
                   >
                     Kategori Ada
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewBudgetCatForm({ ...newBudgetCatForm, mode: 'new' })}
-                    className={`py-2 rounded-lg text-xs font-bold ${
-                      newBudgetCatForm.mode === 'new'
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    Kategori Baru
                   </button>
                 </div>
 
@@ -1120,31 +1202,30 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   <>
                     <input
                       type="text"
-                      placeholder="Nama kategori (contoh: Bensin, Kopi, Skincare)"
+                      placeholder="Nama anggaran (contoh: Bensin, Kopi, Skincare)"
                       value={newBudgetCatForm.name}
                       onChange={(e) =>
                         setNewBudgetCatForm({ ...newBudgetCatForm, name: e.target.value })
                       }
-                      className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white"
+                      className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                      autoFocus
                     />
                     <div>
                       <label className="text-[11px] text-slate-400 block mb-1.5">Warna Kategori</label>
                       <div className="flex gap-2.5">
-                        {['#f43f5e', '#f59e0b', '#06b6d4', '#8b5cf6', '#10b981', '#ec4899'].map(
-                          (c) => (
-                            <button
-                              key={c}
-                              type="button"
-                              onClick={() => setNewBudgetCatForm({ ...newBudgetCatForm, color: c })}
-                              className={`w-7 h-7 rounded-full transition ${
-                                newBudgetCatForm.color === c
-                                  ? 'ring-2 ring-white scale-110'
-                                  : 'opacity-70'
-                              }`}
-                              style={{ backgroundColor: c }}
-                            />
-                          )
-                        )}
+                        {BUDGET_COLORS.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setNewBudgetCatForm({ ...newBudgetCatForm, color: c })}
+                            className={`w-7 h-7 rounded-full transition ${
+                              newBudgetCatForm.color === c
+                                ? 'ring-2 ring-white scale-110'
+                                : 'opacity-70'
+                            }`}
+                            style={{ backgroundColor: c }}
+                          />
+                        ))}
                       </div>
                     </div>
                   </>
@@ -1189,9 +1270,9 @@ export default function PlanPage({ initialTab = 'budget' }) {
                 {error && <p className="text-xs text-rose-400">{error}</p>}
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-sm"
                 >
-                  Simpan Alokasi
+                  Simpan Anggaran
                 </button>
               </form>
             )}

@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ChevronLeft, ChevronRight, SlidersHorizontal, Check, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Check, X, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
 import { formatRupiah, getCurrentMonthPrefix, getIcon } from '../utils/format';
 
@@ -26,11 +26,20 @@ export default function StatsPage() {
   const hideBalance = hideSetting?.value || false;
 
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthPrefix());
-  const [viewType, setViewType] = useState('expense'); // 'expense' | 'income'
-  const [editingBudgetId, setEditingBudgetId] = useState(null);
-  const [budgetInput, setBudgetInput] = useState('');
+  const [viewType, setViewType] = useState('expense');
 
-  // Agregasi nominal per kategori pada bulan terpilih
+  // State Edit Anggaran
+  const [editingBudgetId, setEditingBudgetId] = useState(null);
+  const [nameInput, setNameInput] = useState('');
+  const [budgetInput, setBudgetInput] = useState('');
+  const [editError, setEditError] = useState('');
+
+  // State Tambah Anggaran Baru
+  const [isAddingBudget, setIsAddingBudget] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newBudget, setNewBudget] = useState('');
+  const [addError, setAddError] = useState('');
+
   const { totalAmount, breakdown } = useMemo(() => {
     const monthlyTx = transactions.filter(
       (t) => t.type === viewType && t.date?.startsWith(selectedMonth)
@@ -56,13 +65,11 @@ export default function StatsPage() {
     return { totalAmount: total, breakdown: items };
   }, [transactions, categories, selectedMonth, viewType]);
 
-  // Daftar semua kategori pengeluaran untuk pengaturan budget
   const expenseCategories = useMemo(
     () => categories.filter((c) => c.type === 'expense'),
     [categories]
   );
 
-  // Hitung segmen SVG Donut Chart
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
   const chartSegments = useMemo(() => {
@@ -83,23 +90,66 @@ export default function StatsPage() {
   }, [breakdown, circumference]);
 
   const startEditBudget = (cat) => {
+    setIsAddingBudget(false);
     setEditingBudgetId(cat.id);
+    setNameInput(cat.name || '');
     setBudgetInput(cat.budget ? String(cat.budget) : '');
+    setEditError('');
   };
 
   const saveBudget = async (catId) => {
+    const trimmedName = nameInput.trim();
+    if (!trimmedName) {
+      setEditError('Nama anggaran tidak boleh kosong.');
+      return;
+    }
     const numeric = Number(budgetInput.replace(/\D/g, '')) || 0;
-    await db.categories.update(catId, { budget: numeric });
+    await db.categories.update(catId, {
+      name: trimmedName,
+      budget: numeric,
+    });
     setEditingBudgetId(null);
+    setNameInput('');
     setBudgetInput('');
+    setEditError('');
+  };
+
+  const deleteCategory = async (catId) => {
+    const usedCount = await db.transactions.where('categoryId').equals(catId).count();
+    if (usedCount > 0) {
+      setEditError(`Tidak bisa dihapus karena masih dipakai di ${usedCount} transaksi.`);
+      return;
+    }
+    await db.categories.delete(catId);
+    setEditingBudgetId(null);
+    setEditError('');
+  };
+
+  const handleAddBudget = async (e) => {
+    e.preventDefault();
+    if (!newName.trim()) {
+      setAddError('Nama anggaran wajib diisi.');
+      return;
+    }
+    await db.categories.add({
+      name: newName.trim(),
+      type: 'expense',
+      color: '#06b6d4',
+      icon: 'ShoppingBag',
+      budget: Number(newBudget.replace(/\D/g, '')) || 0,
+    });
+    setNewName('');
+    setNewBudget('');
+    setAddError('');
+    setIsAddingBudget(false);
   };
 
   return (
-    <div className="space-y-5 pb-4">
+    <div className="space-y-5 pb-4 animate-page">
       {/* Header & Pemilih Bulan */}
       <header className="flex items-center justify-between pt-2">
         <h1 className="text-xl font-bold text-white">Statistik</h1>
-        <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-xl p-1">
+        <div className="flex items-center gap-1 glass-card rounded-xl p-1">
           <button
             onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
@@ -119,10 +169,10 @@ export default function StatsPage() {
       </header>
 
       {/* Switcher Pengeluaran / Pemasukan */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-900 border border-slate-800">
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl glass-card">
         <button
           onClick={() => setViewType('expense')}
-          className={`py-2 rounded-xl text-xs font-semibold transition ${
+          className={`py-2 rounded-xl text-xs font-bold transition ${
             viewType === 'expense' ? 'bg-rose-500 text-white' : 'text-slate-400'
           }`}
         >
@@ -130,7 +180,7 @@ export default function StatsPage() {
         </button>
         <button
           onClick={() => setViewType('income')}
-          className={`py-2 rounded-xl text-xs font-semibold transition ${
+          className={`py-2 rounded-xl text-xs font-bold transition ${
             viewType === 'income' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
           }`}
         >
@@ -139,7 +189,7 @@ export default function StatsPage() {
       </div>
 
       {/* Kartu Grafik Donat */}
-      <section className="rounded-3xl bg-slate-900 border border-slate-800 p-5 flex flex-col items-center">
+      <section className="rounded-3xl glass-card p-5 flex flex-col items-center">
         <div className="relative w-44 h-44 flex items-center justify-center">
           <svg className="w-44 h-44 -rotate-90" viewBox="0 0 160 160">
             <circle
@@ -170,13 +220,12 @@ export default function StatsPage() {
             <span className="text-[10px] text-slate-400 uppercase tracking-wider">
               Total {viewType === 'expense' ? 'Keluar' : 'Masuk'}
             </span>
-            <span className="text-sm font-bold text-white mt-0.5 truncate max-w-[115px]">
+            <span className="text-sm font-bold text-white mt-0.5 truncate max-w-[115px] num-tabular">
               {formatRupiah(totalAmount, hideBalance)}
             </span>
           </div>
         </div>
 
-        {/* Rincian Persentase */}
         {breakdown.length === 0 ? (
           <p className="text-xs text-slate-500 mt-4">
             Belum ada data {viewType === 'expense' ? 'pengeluaran' : 'pemasukan'} di bulan ini.
@@ -197,7 +246,7 @@ export default function StatsPage() {
                       </span>
                       <span className="font-medium text-slate-200 truncate">{item.name}</span>
                     </div>
-                    <div className="text-right shrink-0 ml-2">
+                    <div className="text-right shrink-0 ml-2 num-tabular">
                       <span className="font-semibold text-white">
                         {formatRupiah(item.spent, hideBalance)}
                       </span>
@@ -220,20 +269,71 @@ export default function StatsPage() {
         )}
       </section>
 
-      {/* Batas Anggaran Bulanan (Khusus Pengeluaran) */}
+      {/* Anggaran Bulanan (Tambah, Edit Nama & Nominal, Hapus) */}
       {viewType === 'expense' && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-200">Anggaran Bulanan</h2>
-            <span className="text-[11px] text-slate-500 flex items-center gap-1">
-              <SlidersHorizontal className="w-3 h-3" /> Ketuk untuk atur batas
-            </span>
+            <h2 className="text-sm font-bold text-slate-200">Anggaran Bulanan</h2>
+            <button
+              onClick={() => {
+                setEditingBudgetId(null);
+                setIsAddingBudget((v) => !v);
+                setAddError('');
+              }}
+              className="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" /> Tambah
+            </button>
           </div>
+
+          {isAddingBudget && (
+            <form onSubmit={handleAddBudget} className="p-3.5 rounded-2xl glass-card border-cyan-500/30 space-y-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">Nama Anggaran</label>
+                  <input
+                    type="text"
+                    placeholder="Contoh: Bensin"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+                    autoFocus
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">Batas Bulanan (Rp)</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="0"
+                    value={newBudget ? Number(newBudget).toLocaleString('id-ID') : ''}
+                    onChange={(e) => setNewBudget(e.target.value.replace(/\D/g, ''))}
+                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs font-bold text-white num-tabular focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
+              </div>
+              {addError && <p className="text-[11px] text-rose-400">{addError}</p>}
+              <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsAddingBudget(false)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold"
+                >
+                  Simpan Baru
+                </button>
+              </div>
+            </form>
+          )}
 
           <div className="space-y-2.5">
             {expenseCategories.map((cat) => {
-              const spent =
-                breakdown.find((b) => b.id === cat.id)?.spent || 0;
+              const spent = breakdown.find((b) => b.id === cat.id)?.spent || 0;
               const budget = Number(cat.budget) || 0;
               const ratio = budget > 0 ? (spent / budget) * 100 : 0;
               const isOver = budget > 0 && spent > budget;
@@ -247,10 +347,7 @@ export default function StatsPage() {
               const isEditing = editingBudgetId === cat.id;
 
               return (
-                <div
-                  key={cat.id}
-                  className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800/80 space-y-2"
-                >
+                <div key={cat.id} className="p-3.5 rounded-2xl glass-card space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
@@ -260,8 +357,8 @@ export default function StatsPage() {
                         <Icon className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-100 truncate">{cat.name}</p>
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-xs font-bold text-slate-100 truncate">{cat.name}</p>
+                        <p className="text-[11px] text-slate-400 num-tabular">
                           {budget > 0
                             ? `${formatRupiah(spent, hideBalance)} / ${formatRupiah(budget, hideBalance)}`
                             : 'Belum diatur'}
@@ -272,38 +369,71 @@ export default function StatsPage() {
                     {!isEditing && (
                       <button
                         onClick={() => startEditBudget(cat)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-medium text-emerald-400 hover:bg-slate-700 shrink-0"
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-semibold text-cyan-300 hover:bg-slate-700 shrink-0"
                       >
-                        {budget > 0 ? 'Ubah' : 'Atur'}
+                        Edit
                       </button>
                     )}
                   </div>
 
                   {isEditing && (
-                    <div className="flex items-center gap-2 pt-1">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="Batas bulanan (Rp)"
-                        value={budgetInput ? Number(budgetInput).toLocaleString('id-ID') : ''}
-                        onChange={(e) => setBudgetInput(e.target.value.replace(/\D/g, ''))}
-                        className="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
-                        autoFocus
-                      />
-                      <button
-                        onClick={() => saveBudget(cat.id)}
-                        className="p-2 rounded-xl bg-emerald-500 text-slate-950"
-                        aria-label="Simpan"
-                      >
-                        <Check className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => setEditingBudgetId(null)}
-                        className="p-2 rounded-xl bg-slate-800 text-slate-300"
-                        aria-label="Batal"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                    <div className="space-y-2 pt-1.5 border-t border-slate-800/80">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">
+                            Nama Anggaran
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Nama anggaran"
+                            value={nameInput}
+                            onChange={(e) => setNameInput(e.target.value)}
+                            className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+                            autoFocus
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-1">
+                            Batas Bulanan (Rp)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="0"
+                            value={budgetInput ? Number(budgetInput).toLocaleString('id-ID') : ''}
+                            onChange={(e) => setBudgetInput(e.target.value.replace(/\D/g, ''))}
+                            className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs font-bold text-white num-tabular focus:outline-none focus:border-cyan-400"
+                          />
+                        </div>
+                      </div>
+
+                      {editError && <p className="text-[11px] text-rose-400">{editError}</p>}
+
+                      <div className="flex items-center justify-between pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => deleteCategory(cat.id)}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 text-[11px] font-semibold flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Hapus
+                        </button>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingBudgetId(null)}
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300 flex items-center gap-1"
+                          >
+                            <X className="w-3.5 h-3.5" /> Batal
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => saveBudget(cat.id)}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold flex items-center gap-1"
+                          >
+                            <Check className="w-3.5 h-3.5" /> Update
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -316,7 +446,7 @@ export default function StatsPage() {
                         />
                       </div>
                       {isOver && (
-                        <p className="text-[10px] text-rose-400 font-medium">
+                        <p className="text-[10px] text-rose-400 font-medium num-tabular">
                           Melebihi anggaran sebesar {formatRupiah(spent - budget, hideBalance)}
                         </p>
                       )}
