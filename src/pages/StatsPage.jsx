@@ -2,7 +2,9 @@ import { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight, Plus, Check, X, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
-import { formatRupiah, getCurrentMonthPrefix, getIcon } from '../utils/format';
+import {
+  formatRupiah, getCurrentMonthPrefix, getIcon, CATEGORY_ICON_OPTIONS
+} from '../utils/format';
 
 function shiftMonth(monthStr, delta) {
   const [y, m] = monthStr.split('-').map(Number);
@@ -32,12 +34,14 @@ export default function StatsPage() {
   const [editingBudgetId, setEditingBudgetId] = useState(null);
   const [nameInput, setNameInput] = useState('');
   const [budgetInput, setBudgetInput] = useState('');
+  const [iconInput, setIconInput] = useState('ShoppingBag');
   const [editError, setEditError] = useState('');
 
   // State Tambah Anggaran Baru
   const [isAddingBudget, setIsAddingBudget] = useState(false);
   const [newName, setNewName] = useState('');
   const [newBudget, setNewBudget] = useState('');
+  const [newIcon, setNewIcon] = useState('ShoppingBag');
   const [addError, setAddError] = useState('');
 
   const { totalAmount, breakdown } = useMemo(() => {
@@ -94,6 +98,7 @@ export default function StatsPage() {
     setEditingBudgetId(cat.id);
     setNameInput(cat.name || '');
     setBudgetInput(cat.budget ? String(cat.budget) : '');
+    setIconInput(cat.icon || 'ShoppingBag');
     setEditError('');
   };
 
@@ -107,6 +112,7 @@ export default function StatsPage() {
     await db.categories.update(catId, {
       name: trimmedName,
       budget: numeric,
+      icon: iconInput || 'ShoppingBag',
     });
     setEditingBudgetId(null);
     setNameInput('');
@@ -135,14 +141,47 @@ export default function StatsPage() {
       name: newName.trim(),
       type: 'expense',
       color: '#06b6d4',
-      icon: 'ShoppingBag',
+      icon: newIcon || 'ShoppingBag',
       budget: Number(newBudget.replace(/\D/g, '')) || 0,
     });
     setNewName('');
     setNewBudget('');
+    setNewIcon('ShoppingBag');
     setAddError('');
     setIsAddingBudget(false);
   };
+
+  const renderIconPicker = (selectedIcon, accentColor, onSelect) => (
+    <div>
+      <label className="text-[10px] text-slate-400 block mb-1">Pilih Ikon</label>
+      <div className="grid grid-cols-6 gap-1.5 max-h-28 overflow-y-auto p-1 rounded-xl bg-slate-950 border border-slate-800">
+        {CATEGORY_ICON_OPTIONS.map((iconName) => {
+          const IconComp = getIcon(iconName);
+          const isSelected = selectedIcon === iconName;
+          return (
+            <button
+              key={iconName}
+              type="button"
+              onClick={() => onSelect(iconName)}
+              className={`h-8 rounded-lg flex items-center justify-center transition ${
+                isSelected
+                  ? 'ring-2 ring-cyan-400 bg-slate-800'
+                  : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+              }`}
+              style={
+                isSelected
+                  ? { backgroundColor: `${accentColor}25`, color: accentColor }
+                  : undefined
+              }
+              aria-label={iconName}
+            >
+              <IconComp className="w-3.5 h-3.5" />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-5 pb-4 animate-page">
@@ -269,7 +308,7 @@ export default function StatsPage() {
         )}
       </section>
 
-      {/* Anggaran Bulanan (Tambah, Edit Nama & Nominal, Hapus) */}
+      {/* Anggaran Bulanan */}
       {viewType === 'expense' && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
@@ -312,6 +351,9 @@ export default function StatsPage() {
                   />
                 </div>
               </div>
+
+              {renderIconPicker(newIcon, '#06b6d4', setNewIcon)}
+
               {addError && <p className="text-[11px] text-rose-400">{addError}</p>}
               <div className="flex justify-end gap-1.5">
                 <button
@@ -377,7 +419,7 @@ export default function StatsPage() {
                   </div>
 
                   {isEditing && (
-                    <div className="space-y-2 pt-1.5 border-t border-slate-800/80">
+                    <div className="space-y-2.5 pt-1.5 border-t border-slate-800/80">
                       <div className="grid grid-cols-2 gap-2">
                         <div>
                           <label className="text-[10px] text-slate-400 block mb-1">
@@ -406,6 +448,8 @@ export default function StatsPage() {
                           />
                         </div>
                       </div>
+
+                      {renderIconPicker(iconInput, cat.color || '#06b6d4', setIconInput)}
 
                       {editError && <p className="text-[11px] text-rose-400">{editError}</p>}
 

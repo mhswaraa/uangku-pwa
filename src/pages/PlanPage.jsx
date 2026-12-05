@@ -8,7 +8,9 @@ import {
 import {
   db, addDebt, payDebtInstallment, addGoal, topupGoal, addTransaction
 } from '../db/database';
-import { formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon } from '../utils/format';
+import {
+  formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon, CATEGORY_ICON_OPTIONS
+} from '../utils/format';
 
 const GOAL_COLORS = ['#06b6d4', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#3b82f6'];
 const BUDGET_COLORS = ['#f43f5e', '#f59e0b', '#06b6d4', '#8b5cf6', '#10b981', '#ec4899'];
@@ -71,6 +73,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
     name: '',
     amount: '',
     color: '#f43f5e',
+    icon: 'ShoppingBag',
   });
   const [newBudgetCatForm, setNewBudgetCatForm] = useState({
     mode: 'new',
@@ -78,6 +81,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
     name: '',
     amount: '',
     color: '#f43f5e',
+    icon: 'ShoppingBag',
   });
   const [debtForm, setDebtForm] = useState({
     type: 'payable', person: '', amount: '', dueDate: '', note: '', syncWallet: true, walletId: ''
@@ -98,7 +102,6 @@ export default function PlanPage({ initialTab = 'budget' }) {
   );
   const defaultExpCatId = expenseCategories[0]?.id ? String(expenseCategories[0].id) : '';
 
-  // Ringkasan Alokasi Budget per Kategori pada bulan terpilih
   const {
     totalAllocated,
     totalBudgetedSpent,
@@ -171,7 +174,6 @@ export default function PlanPage({ initialTab = 'budget' }) {
     };
   }, [expenseCategories, transactions, budgetMonth, budgetFilter]);
 
-  // Ringkasan Hutang & Piutang aktif
   const { totalPayable, totalReceivable, filteredDebts } = useMemo(() => {
     let payable = 0;
     let receivable = 0;
@@ -188,7 +190,6 @@ export default function PlanPage({ initialTab = 'budget' }) {
     return { totalPayable: payable, totalReceivable: receivable, filteredDebts: list };
   }, [debts, debtFilter]);
 
-  // Ringkasan Target Tabungan
   const { totalSaved, totalTarget } = useMemo(() => {
     return goals.reduce(
       (acc, g) => ({
@@ -205,7 +206,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
     setError('');
   };
 
-  // --- HANDLERS ALOKASI BUDGET (CREATE, UPDATE, DELETE) ---
+  // --- HANDLERS ALOKASI BUDGET ---
   const openEditBudget = (cat) => {
     setSelectedItem(cat);
     setBudgetForm({
@@ -213,6 +214,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
       name: cat.name || '',
       amount: cat.budget ? String(cat.budget) : '',
       color: cat.color || '#f43f5e',
+      icon: cat.icon || 'ShoppingBag',
     });
     setError('');
     setModalMode('editBudget');
@@ -226,6 +228,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
       name: '',
       amount: '',
       color: '#f43f5e',
+      icon: 'ShoppingBag',
     });
     setError('');
     setModalMode('addBudgetCat');
@@ -243,6 +246,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
       name: trimmedName,
       budget: numeric,
       color: budgetForm.color || selectedItem.color || '#f43f5e',
+      icon: budgetForm.icon || selectedItem.icon || 'ShoppingBag',
     });
     closeModal();
   };
@@ -290,7 +294,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
         name: newBudgetCatForm.name.trim(),
         type: 'expense',
         color: newBudgetCatForm.color || '#f43f5e',
-        icon: 'ShoppingBag',
+        icon: newBudgetCatForm.icon || 'ShoppingBag',
         budget: numeric,
       });
     }
@@ -434,6 +438,39 @@ export default function PlanPage({ initialTab = 'budget' }) {
     totalAllocated > 0 ? Math.min(100, (totalBudgetedSpent / totalAllocated) * 100) : 0;
   const isTotalOver = totalAllocated > 0 && totalBudgetedSpent > totalAllocated;
 
+  // Komponen Pemilih Ikon
+  const renderIconPicker = (selectedIcon, selectedColor, onSelect) => (
+    <div>
+      <label className="text-[11px] text-slate-400 block mb-1.5">Ikon</label>
+      <div className="grid grid-cols-6 gap-1.5 max-h-32 overflow-y-auto p-1 rounded-xl bg-slate-950/70 border border-slate-800">
+        {CATEGORY_ICON_OPTIONS.map((iconName) => {
+          const IconComp = getIcon(iconName);
+          const isSelected = selectedIcon === iconName;
+          return (
+            <button
+              key={iconName}
+              type="button"
+              onClick={() => onSelect(iconName)}
+              className={`h-9 rounded-lg flex items-center justify-center transition ${
+                isSelected
+                  ? 'ring-2 ring-cyan-400 bg-slate-800'
+                  : 'bg-slate-900/80 text-slate-400 hover:text-slate-200'
+              }`}
+              style={
+                isSelected
+                  ? { backgroundColor: `${selectedColor}25`, color: selectedColor }
+                  : undefined
+              }
+              aria-label={iconName}
+            >
+              <IconComp className="w-4 h-4" />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-5 pb-4 animate-page">
       {/* Header */}
@@ -484,9 +521,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
         })}
       </div>
 
-      {/* ================================================= */}
-      {/* TAB 0: ALOKASI ANGGARAN PER KATEGORI              */}
-      {/* ================================================= */}
+      {/* TAB 0: ALOKASI ANGGARAN */}
       {subTab === 'budget' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
@@ -618,7 +653,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
             <div className="glass-card rounded-2xl p-8 text-center">
               <p className="text-sm font-medium text-slate-300">Belum ada kategori di filter ini</p>
               <p className="text-xs text-slate-500 mt-1">
-                Tekan tombol Tambah atau ketuk Ubah pada kategori untuk menetapkan budget.
+                Tekan tombol Tambah atau ketuk Edit pada kategori untuk menetapkan budget.
               </p>
             </div>
           ) : (
@@ -700,9 +735,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
         </div>
       )}
 
-      {/* ================================================= */}
-      {/* TAB 1: HUTANG & PIUTANG                           */}
-      {/* ================================================= */}
+      {/* TAB 1: HUTANG & PIUTANG */}
       {subTab === 'debts' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -842,9 +875,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
         </div>
       )}
 
-      {/* ================================================= */}
-      {/* TAB 2: TARGET TABUNGAN (GOALS)                    */}
-      {/* ================================================= */}
+      {/* TAB 2: TARGET TABUNGAN */}
       {subTab === 'goals' && (
         <div className="space-y-4">
           <div className="glass-card rounded-2xl p-4 flex items-center justify-between">
@@ -955,9 +986,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
         </div>
       )}
 
-      {/* ================================================= */}
-      {/* TAB 3: TAGIHAN RUTIN BULANAN                      */}
-      {/* ================================================= */}
+      {/* TAB 3: TAGIHAN RUTIN */}
       {subTab === 'recurring' && (
         <div className="space-y-3">
           {recurring.length === 0 ? (
@@ -1019,9 +1048,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
         </div>
       )}
 
-      {/* ================================================= */}
-      {/* MODAL MULTI-FUNGSI                                */}
-      {/* ================================================= */}
+      {/* MODAL MULTI-FUNGSI */}
       {modalMode && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center">
           <div className="w-full max-w-md bg-slate-900 rounded-t-3xl border-t border-slate-700/60 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
@@ -1080,6 +1107,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     ))}
                   </div>
                 </div>
+
+                {renderIconPicker(budgetForm.icon, budgetForm.color, (iconName) =>
+                  setBudgetForm({ ...budgetForm, icon: iconName })
+                )}
 
                 <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
@@ -1228,6 +1259,12 @@ export default function PlanPage({ initialTab = 'budget' }) {
                         ))}
                       </div>
                     </div>
+
+                    {renderIconPicker(
+                      newBudgetCatForm.icon,
+                      newBudgetCatForm.color,
+                      (iconName) => setNewBudgetCatForm({ ...newBudgetCatForm, icon: iconName })
+                    )}
                   </>
                 )}
 

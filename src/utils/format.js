@@ -1,7 +1,9 @@
 import {
-  Banknote, Landmark, Wallet, Utensils, Car, ShoppingBag,
-  Zap, HeartPulse, Gamepad2, MoreHorizontal, Briefcase,
-  Gift, TrendingUp, PlusCircle, ArrowLeftRight
+  Banknote, Landmark, Wallet, Utensils, Coffee, Car, Fuel,
+  ShoppingBag, Shirt, Zap, Wifi, Home, Smartphone, HeartPulse,
+  Dumbbell, Gamepad2, Film, GraduationCap, Plane, Wrench,
+  Sparkles, CreditCard, Gift, Briefcase, TrendingUp,
+  MoreHorizontal, PlusCircle, ArrowLeftRight
 } from 'lucide-react';
 
 export const ICON_MAP = {
@@ -9,18 +11,59 @@ export const ICON_MAP = {
   Landmark,
   Wallet,
   Utensils,
+  Coffee,
   Car,
+  Fuel,
   ShoppingBag,
+  Shirt,
   Zap,
+  Wifi,
+  Home,
+  Smartphone,
   HeartPulse,
+  Dumbbell,
   Gamepad2,
-  MoreHorizontal,
-  Briefcase,
+  Film,
+  GraduationCap,
+  Plane,
+  Wrench,
+  Sparkles,
+  CreditCard,
   Gift,
+  Briefcase,
   TrendingUp,
+  MoreHorizontal,
   PlusCircle,
   ArrowLeftRight,
 };
+
+// Daftar pilihan ikon untuk kategori / anggaran
+export const CATEGORY_ICON_OPTIONS = [
+  'Utensils',
+  'Coffee',
+  'Car',
+  'Fuel',
+  'ShoppingBag',
+  'Shirt',
+  'Zap',
+  'Wifi',
+  'Home',
+  'Smartphone',
+  'HeartPulse',
+  'Dumbbell',
+  'Gamepad2',
+  'Film',
+  'GraduationCap',
+  'Plane',
+  'Wrench',
+  'Sparkles',
+  'CreditCard',
+  'Gift',
+  'Briefcase',
+  'TrendingUp',
+  'Wallet',
+  'MoreHorizontal',
+];
 
 export function getIcon(name) {
   return ICON_MAP[name] || Wallet;
@@ -46,5 +89,5 @@ export function getCurrentMonthPrefix() {
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`; // Contoh: "2026-11"
+  return `${y}-${m}`;
 }
