@@ -64,13 +64,18 @@ export default function SettingsPage({ onLockNow }) {
   const handleExport = async () => {
     const payload = {
       app: 'UangKu-PWA',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       data: {
         wallets: await db.wallets.toArray(),
         categories: await db.categories.toArray(),
         transactions: await db.transactions.toArray(),
         settings: await db.settings.toArray(),
+        dailyMeals: await db.dailyMeals.toArray(),
+        mealBudgets: await db.mealBudgets.toArray(),
+        debts: await db.debts.toArray(),
+        goals: await db.goals.toArray(),
+        recurring: await db.recurring.toArray(),
       },
     };
 
@@ -107,16 +112,31 @@ export default function SettingsPage({ onLockNow }) {
         db.categories,
         db.transactions,
         db.settings,
+        db.dailyMeals,
+        db.mealBudgets,
+        db.debts,
+        db.goals,
+        db.recurring,
         async () => {
           await db.wallets.clear();
           await db.categories.clear();
           await db.transactions.clear();
           await db.settings.clear();
+          await db.dailyMeals.clear();
+          await db.mealBudgets.clear();
+          await db.debts.clear();
+          await db.goals.clear();
+          await db.recurring.clear();
 
           if (data.wallets.length) await db.wallets.bulkAdd(data.wallets);
           if (data.categories.length) await db.categories.bulkAdd(data.categories);
           if (data.transactions.length) await db.transactions.bulkAdd(data.transactions);
           if (data.settings?.length) await db.settings.bulkAdd(data.settings);
+          if (data.dailyMeals?.length) await db.dailyMeals.bulkAdd(data.dailyMeals);
+          if (data.mealBudgets?.length) await db.mealBudgets.bulkAdd(data.mealBudgets);
+          if (data.debts?.length) await db.debts.bulkAdd(data.debts);
+          if (data.goals?.length) await db.goals.bulkAdd(data.goals);
+          if (data.recurring?.length) await db.recurring.bulkAdd(data.recurring);
         }
       );
 

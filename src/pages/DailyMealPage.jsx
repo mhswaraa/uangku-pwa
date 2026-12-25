@@ -349,8 +349,9 @@ export default function DailyMealPage() {
           </div>
         </div>
 
-        <div className="relative h-36 pt-3 pb-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <div className="relative h-full min-w-[520px] flex items-end gap-1.5 px-1">
+        <div className="pt-3">
+          {/* Area batang grafik: tinggi tetap, semua hari dibagi rata */}
+          <div className="relative h-32">
             {/* Garis Target Harian (Putus-putus) */}
             <div
               className="absolute left-0 right-0 border-t border-dashed border-amber-400/70 pointer-events-none z-10"
@@ -361,29 +362,48 @@ export default function DailyMealPage() {
               </span>
             </div>
 
-            {dailyList.map((d) => {
-              const barPct = d.totalDaily > 0 ? Math.max(8, (d.totalDaily / chartMax) * 100) : 3;
-              return (
-                <button
-                  key={d.date}
-                  onClick={() => openEditDay(d)}
-                  className="flex-1 flex flex-col items-center justify-end h-full group"
-                  title={`${d.day} ${formatMonthLabel(selectedMonth)}: ${formatRupiah(d.totalDaily)}`}
-                >
-                  <div
-                    className={`w-full rounded-t-md transition-all ${
-                      d.totalDaily === 0
-                        ? 'bg-slate-800/70'
-                        : d.isOver
-                        ? 'bg-gradient-to-t from-rose-600 to-rose-400'
-                        : 'bg-gradient-to-t from-emerald-600 to-cyan-400'
-                    }`}
-                    style={{ height: `${Math.min(100, barPct)}%` }}
-                  />
-                  <span className="text-[10px] text-slate-400 mt-1 num-tabular">{d.day}</span>
-                </button>
-              );
-            })}
+            <div
+              className="relative h-full grid items-end gap-[2px]"
+              style={{ gridTemplateColumns: `repeat(${dailyList.length}, minmax(0, 1fr))` }}
+            >
+              {dailyList.map((d) => {
+                const barPct = d.totalDaily > 0 ? Math.max(8, (d.totalDaily / chartMax) * 100) : 3;
+                return (
+                  <button
+                    key={d.date}
+                    onClick={() => openEditDay(d)}
+                    className="h-full w-full min-w-0 flex items-end justify-center group"
+                    title={`${d.day} ${formatMonthLabel(selectedMonth)}: ${formatRupiah(d.totalDaily)}`}
+                  >
+                    <div
+                      className={`w-full rounded-t-md transition-all ${
+                        d.totalDaily === 0
+                          ? 'bg-slate-800/70'
+                          : d.isOver
+                          ? 'bg-gradient-to-t from-rose-600 to-rose-400'
+                          : 'bg-gradient-to-t from-emerald-600 to-cyan-400'
+                      }`}
+                      style={{ height: `${Math.min(100, barPct)}%` }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Label tanggal sejajar dengan batang */}
+          <div
+            className="grid gap-[2px] mt-1"
+            style={{ gridTemplateColumns: `repeat(${dailyList.length}, minmax(0, 1fr))` }}
+          >
+            {dailyList.map((d) => (
+              <span
+                key={d.date}
+                className="text-center text-[8px] sm:text-[9px] leading-none text-slate-400 num-tabular overflow-visible whitespace-nowrap"
+              >
+                {d.day}
+              </span>
+            ))}
           </div>
         </div>
       </section>
