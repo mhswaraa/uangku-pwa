@@ -136,22 +136,22 @@ export default function TransactionModal({
   };
 
   const tabs = [
-    { id: 'expense', label: 'Keluar', activeClass: 'bg-rose-500 text-white shadow-lg shadow-rose-500/25' },
-    { id: 'income', label: 'Masuk', activeClass: 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25' },
-    { id: 'transfer', label: 'Transfer', activeClass: 'bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/25' },
+    { id: 'expense', label: 'Keluar', activeClass: 'bg-rose-600 text-white shadow-lg shadow-rose-500/25' },
+    { id: 'income', label: 'Masuk', activeClass: 'bg-emerald-700 text-white shadow-lg shadow-violet-500/25' },
+    { id: 'transfer', label: 'Transfer', activeClass: 'bg-violet-600 text-white shadow-lg shadow-indigo-500/25' },
   ];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center">
-      <div className="w-full max-w-md bg-slate-900/95 backdrop-blur-xl rounded-t-3xl border-t border-slate-700/60 max-h-[92vh] flex flex-col animate-sheet">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end justify-center">
+      <div className="w-full max-w-md bg-white backdrop-blur-xl rounded-t-3xl border-t border-indigo-100 max-h-[92vh] flex flex-col animate-sheet">
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
-          <h2 className="text-base font-bold text-white">
+          <h2 className="text-base font-bold text-slate-900">
             {isEdit ? 'Edit Transaksi' : 'Catat Transaksi'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
+            className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-slate-900"
             aria-label="Tutup"
           >
             <X className="w-5 h-5" />
@@ -160,7 +160,7 @@ export default function TransactionModal({
 
         <form onSubmit={handleSubmit} className="overflow-y-auto px-5 pb-6 space-y-4">
           {/* Switcher Tipe */}
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-950 border border-slate-800">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-50 border border-indigo-100">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
@@ -170,7 +170,7 @@ export default function TransactionModal({
                   setError('');
                 }}
                 className={`py-2 rounded-xl text-xs font-bold transition ${
-                  type === tab.id ? tab.activeClass : 'text-slate-400 hover:text-slate-200'
+                  type === tab.id ? tab.activeClass : 'text-slate-600 hover:text-slate-800'
                 }`}
               >
                 {tab.label}
@@ -179,28 +179,28 @@ export default function TransactionModal({
           </div>
 
           {/* Input Nominal + Tombol Cepat */}
-          <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4 space-y-3">
+          <div className="rounded-2xl bg-slate-50 border border-indigo-100 p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <label className="text-[11px] font-medium text-slate-400">Nominal</label>
+              <label className="text-[11px] font-medium text-slate-600">Nominal</label>
               {rawAmount && (
                 <button
                   type="button"
                   onClick={() => setRawAmount('')}
-                  className="text-[10px] text-slate-500 hover:text-rose-400"
+                  className="text-[10px] text-slate-600 hover:text-rose-700"
                 >
                   Hapus angka
                 </button>
               )}
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xl font-bold text-slate-500">Rp</span>
+              <span className="text-xl font-bold text-slate-600">Rp</span>
               <input
                 type="text"
                 inputMode="numeric"
                 placeholder="0"
                 value={formattedAmount}
                 onChange={handleAmountChange}
-                className="w-full bg-transparent text-3xl font-bold text-white num-tabular focus:outline-none placeholder:text-slate-700"
+                className="w-full bg-transparent text-3xl font-bold text-slate-900 num-tabular focus:outline-none placeholder:text-slate-500"
                 autoFocus={!isEdit}
               />
             </div>
@@ -210,7 +210,7 @@ export default function TransactionModal({
                   key={q.value}
                   type="button"
                   onClick={() => handleAddQuickAmount(q.value)}
-                  className="flex-1 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-cyan-500/40 text-[11px] font-semibold text-cyan-300 active:scale-95 transition"
+                  className="flex-1 py-1.5 rounded-lg bg-white border border-indigo-100 hover:border-violet-300 text-[11px] font-semibold text-violet-600 active:scale-95 transition"
                 >
                   {q.label}
                 </button>
@@ -222,28 +222,28 @@ export default function TransactionModal({
           {type === 'transfer' ? (
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <div>
-                <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
+                <label className="text-[11px] font-medium text-slate-600 block mb-1.5">
                   Dari Kartu
                 </label>
                 <select
                   value={walletId}
                   onChange={(e) => setWalletId(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-500"
                 >
                   {wallets.map((w) => (
                     <option key={w.id} value={w.id}>{w.name}</option>
                   ))}
                 </select>
               </div>
-              <ArrowRight className="w-4 h-4 text-cyan-400 mt-5" />
+              <ArrowRight className="w-4 h-4 text-violet-600 mt-5" />
               <div>
-                <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
+                <label className="text-[11px] font-medium text-slate-600 block mb-1.5">
                   Ke Kartu
                 </label>
                 <select
                   value={toWalletId}
                   onChange={(e) => setToWalletId(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-500"
                 >
                   {wallets.map((w) => (
                     <option key={w.id} value={w.id}>{w.name}</option>
@@ -253,7 +253,7 @@ export default function TransactionModal({
             </div>
           ) : (
             <div>
-              <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
+              <label className="text-[11px] font-medium text-slate-600 block mb-1.5">
                 Kartu / Dompet
               </label>
               <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -266,8 +266,8 @@ export default function TransactionModal({
                       onClick={() => setWalletId(String(w.id))}
                       className={`px-3.5 py-2.5 rounded-xl border text-left shrink-0 transition ${
                         selected
-                          ? 'bg-cyan-500/15 border-cyan-400 text-white'
-                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                          ? 'bg-violet-100 border-violet-500 text-slate-900'
+                          : 'bg-slate-50 border-indigo-100 text-slate-600'
                       }`}
                     >
                       <p className="text-xs font-semibold">{w.name}</p>
@@ -281,7 +281,7 @@ export default function TransactionModal({
           {/* Pilihan Kategori */}
           {type !== 'transfer' && (
             <div>
-              <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
+              <label className="text-[11px] font-medium text-slate-600 block mb-1.5">
                 Kategori
               </label>
               <div className="grid grid-cols-4 gap-2">
@@ -295,8 +295,8 @@ export default function TransactionModal({
                       onClick={() => setCategoryId(String(cat.id))}
                       className={`flex flex-col items-center gap-1.5 p-2.5 rounded-xl border transition ${
                         selected
-                          ? 'bg-slate-800 border-cyan-400 text-white'
-                          : 'bg-slate-950 border-slate-800/80 text-slate-400'
+                          ? 'bg-indigo-50 border-violet-500 text-slate-900'
+                          : 'bg-slate-50 border-indigo-100 text-slate-600'
                       }`}
                     >
                       <div
@@ -318,18 +318,18 @@ export default function TransactionModal({
           {/* Tanggal & Catatan */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
+              <label className="text-[11px] font-medium text-slate-600 block mb-1.5">
                 Tanggal
               </label>
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-500"
+                className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-violet-500"
               />
             </div>
             <div>
-              <label className="text-[11px] font-medium text-slate-400 block mb-1.5">
+              <label className="text-[11px] font-medium text-slate-600 block mb-1.5">
                 Catatan
               </label>
               <input
@@ -337,13 +337,13 @@ export default function TransactionModal({
                 placeholder="Contoh: Kopi"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-500 placeholder:text-slate-600"
+                className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-violet-500 placeholder:text-slate-500"
               />
             </div>
           </div>
 
           {error && (
-            <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">
+            <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
               {error}
             </p>
           )}
@@ -351,7 +351,7 @@ export default function TransactionModal({
           <button
             type="submit"
             disabled={isSaving}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 active:scale-[0.99] transition disabled:opacity-50"
+            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-bold text-sm shadow-lg shadow-violet-500/25 active:scale-[0.99] transition disabled:opacity-50"
           >
             {isSaving ? 'Menyimpan...' : isEdit ? 'Simpan Perubahan' : 'Simpan Transaksi'}
           </button>

@@ -105,21 +105,21 @@ export default function HistoryPage({ onEditTx }) {
   return (
     <div className="space-y-4 pb-4 animate-page">
       <header className="flex items-center justify-between pt-2">
-        <h1 className="text-xl font-bold text-white">Riwayat</h1>
+        <h1 className="text-xl font-bold text-slate-900">Riwayat</h1>
         <div className="flex items-center gap-1 glass-card rounded-xl p-1">
           <button
             onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70"
+            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
             aria-label="Bulan Sebelumnya"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-xs font-semibold text-slate-200 px-2 min-w-[105px] text-center">
+          <span className="text-xs font-semibold text-slate-800 px-2 min-w-[105px] text-center">
             {formatMonthLabel(selectedMonth)}
           </span>
           <button
             onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70"
+            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
             aria-label="Bulan Berikutnya"
           >
             <ChevronRight className="w-4 h-4" />
@@ -130,20 +130,20 @@ export default function HistoryPage({ onEditTx }) {
       {/* Ringkasan Bulan */}
       <div className="grid grid-cols-3 gap-2">
         <div className="p-3 rounded-2xl glass-card">
-          <p className="text-[10px] text-slate-400">Masuk</p>
-          <p className="text-xs font-bold text-emerald-400 mt-0.5 truncate num-tabular">
+          <p className="text-[10px] text-slate-600">Masuk</p>
+          <p className="text-xs font-bold text-emerald-700 mt-0.5 truncate num-tabular">
             {formatRupiah(monthIncome, hideBalance)}
           </p>
         </div>
         <div className="p-3 rounded-2xl glass-card">
-          <p className="text-[10px] text-slate-400">Keluar</p>
-          <p className="text-xs font-bold text-rose-400 mt-0.5 truncate num-tabular">
+          <p className="text-[10px] text-slate-600">Keluar</p>
+          <p className="text-xs font-bold text-rose-600 mt-0.5 truncate num-tabular">
             {formatRupiah(monthExpense, hideBalance)}
           </p>
         </div>
         <div className="p-3 rounded-2xl glass-card">
-          <p className="text-[10px] text-slate-400">Selisih</p>
-          <p className="text-xs font-bold text-white mt-0.5 truncate num-tabular">
+          <p className="text-[10px] text-slate-600">Selisih</p>
+          <p className="text-xs font-bold text-slate-900 mt-0.5 truncate num-tabular">
             {formatRupiah(monthIncome - monthExpense, hideBalance)}
           </p>
         </div>
@@ -152,13 +152,13 @@ export default function HistoryPage({ onEditTx }) {
       {/* Pencarian & Filter */}
       <div className="space-y-2.5">
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Cari catatan, kategori, kartu..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl glass-card text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500"
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl glass-card text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
           />
         </div>
 
@@ -169,8 +169,8 @@ export default function HistoryPage({ onEditTx }) {
               onClick={() => setFilterType(f.id)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${
                 filterType === f.id
-                  ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950'
-                  : 'glass-card text-slate-400'
+                  ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white'
+                  : 'glass-card text-slate-600'
               }`}
             >
               {f.label}
@@ -182,8 +182,8 @@ export default function HistoryPage({ onEditTx }) {
       {/* Daftar Transaksi */}
       {groupedByDate.length === 0 ? (
         <div className="glass-card rounded-2xl p-10 text-center">
-          <p className="text-sm font-medium text-slate-300">Tidak ada transaksi</p>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-sm font-medium text-slate-600">Tidak ada transaksi</p>
+          <p className="text-xs text-slate-600 mt-1">
             Belum ada catatan untuk bulan atau filter ini.
           </p>
         </div>
@@ -191,7 +191,7 @@ export default function HistoryPage({ onEditTx }) {
         <div className="space-y-4">
           {groupedByDate.map(([dateKey, items]) => (
             <div key={dateKey} className="space-y-2">
-              <p className="text-xs font-semibold text-slate-400 px-1">
+              <p className="text-xs font-semibold text-slate-600 px-1">
                 {formatGroupDate(dateKey)}
               </p>
 
@@ -215,12 +215,12 @@ export default function HistoryPage({ onEditTx }) {
                           <Icon className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-100 truncate">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
                             {isTransfer
                               ? `${fromWallet?.name || 'Dompet'} → ${toWallet?.name || 'Dompet'}`
                               : cat?.name || tx.note || 'Transaksi'}
                           </p>
-                          <p className="text-xs text-slate-400 truncate">
+                          <p className="text-xs text-slate-600 truncate">
                             {fromWallet?.name}
                             {tx.note ? ` • ${tx.note}` : ''}
                           </p>
@@ -231,10 +231,10 @@ export default function HistoryPage({ onEditTx }) {
                         <p
                           className={`text-sm font-bold mr-1 num-tabular ${
                             tx.type === 'income'
-                              ? 'text-emerald-400'
+                              ? 'text-emerald-700'
                               : tx.type === 'expense'
-                              ? 'text-rose-400'
-                              : 'text-cyan-400'
+                              ? 'text-rose-600'
+                              : 'text-violet-600'
                           }`}
                         >
                           {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}
@@ -242,14 +242,14 @@ export default function HistoryPage({ onEditTx }) {
                         </p>
                         <button
                           onClick={() => onEditTx(tx)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-300 hover:bg-cyan-500/10 transition"
+                          className="p-1.5 rounded-lg text-slate-600 hover:text-violet-700 hover:bg-violet-50 transition"
                           aria-label="Edit"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => setConfirmDeleteId(isConfirming ? null : tx.id)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition"
+                          className="p-1.5 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50 transition"
                           aria-label="Hapus"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -258,20 +258,20 @@ export default function HistoryPage({ onEditTx }) {
                     </div>
 
                     {isConfirming && (
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
-                        <span className="text-xs text-rose-300">
+                      <div className="flex items-center justify-between pt-2 border-t border-indigo-100">
+                        <span className="text-xs text-rose-600">
                           Hapus & kembalikan saldo?
                         </span>
                         <div className="flex gap-2">
                           <button
                             onClick={() => setConfirmDeleteId(null)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-800 text-xs text-slate-300"
+                            className="px-2.5 py-1 rounded-lg bg-indigo-50 text-xs text-slate-600"
                           >
                             Batal
                           </button>
                           <button
                             onClick={() => handleDelete(tx.id)}
-                            className="px-2.5 py-1 rounded-lg bg-rose-500 text-xs font-semibold text-white"
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 text-xs font-semibold text-white"
                           >
                             Hapus
                           </button>

@@ -44,7 +44,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen cyber-bg text-slate-100">
+    <div className="min-h-screen cyber-bg text-slate-800">
       <main className="max-w-md mx-auto min-h-screen px-4 pt-4 pb-28">
         {activeTab === 'home' && (
           <HomePage

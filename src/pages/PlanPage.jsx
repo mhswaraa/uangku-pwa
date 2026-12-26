@@ -441,8 +441,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
   // Komponen Pemilih Ikon
   const renderIconPicker = (selectedIcon, selectedColor, onSelect) => (
     <div>
-      <label className="text-[11px] text-slate-400 block mb-1.5">Ikon</label>
-      <div className="grid grid-cols-6 gap-1.5 max-h-32 overflow-y-auto p-1 rounded-xl bg-slate-950/70 border border-slate-800">
+      <label className="text-[11px] text-slate-600 block mb-1.5">Ikon</label>
+      <div className="grid grid-cols-6 gap-1.5 max-h-32 overflow-y-auto p-1 rounded-xl bg-indigo-50/70 border border-indigo-100">
         {CATEGORY_ICON_OPTIONS.map((iconName) => {
           const IconComp = getIcon(iconName);
           const isSelected = selectedIcon === iconName;
@@ -453,8 +453,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
               onClick={() => onSelect(iconName)}
               className={`h-9 rounded-lg flex items-center justify-center transition ${
                 isSelected
-                  ? 'ring-2 ring-cyan-400 bg-slate-800'
-                  : 'bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                  ? 'ring-2 ring-violet-500 bg-indigo-50'
+                  : 'bg-indigo-50/80 text-slate-600 hover:text-slate-800'
               }`}
               style={
                 isSelected
@@ -476,10 +476,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
       {/* Header */}
       <header className="flex items-center justify-between pt-2">
         <div>
-          <p className="text-[11px] uppercase tracking-widest text-cyan-400 font-semibold">
+          <p className="text-[11px] uppercase tracking-widest text-violet-600 font-semibold">
             Perencanaan
           </p>
-          <h1 className="text-xl font-bold text-white">Rencana Keuangan</h1>
+          <h1 className="text-xl font-bold text-slate-900">Rencana Keuangan</h1>
         </div>
         <button
           onClick={() => {
@@ -488,7 +488,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
             else if (subTab === 'goals') openAddGoal();
             else openAddRecurring();
           }}
-          className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-emerald-500/20 active:scale-95 transition"
+          className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-violet-500/25 active:scale-95 transition"
         >
           <Plus className="w-4 h-4" strokeWidth={2.5} /> Tambah
         </button>
@@ -510,8 +510,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
               onClick={() => setSubTab(tab.id)}
               className={`py-2.5 rounded-xl text-[11px] font-semibold flex flex-col items-center justify-center gap-1 transition ${
                 active
-                  ? 'bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-gradient-to-r from-violet-100 to-indigo-100 text-violet-600 border border-violet-200'
+                  : 'text-slate-600 hover:text-slate-800'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -525,21 +525,21 @@ export default function PlanPage({ initialTab = 'budget' }) {
       {subTab === 'budget' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-300">Periode Realisasi</span>
+            <span className="text-xs font-semibold text-slate-600">Periode Realisasi</span>
             <div className="flex items-center gap-1 glass-card rounded-xl p-1">
               <button
                 onClick={() => setBudgetMonth((m) => shiftMonth(m, -1))}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70"
+                className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
                 aria-label="Bulan Sebelumnya"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="text-xs font-semibold text-slate-200 px-2 min-w-[88px] text-center">
+              <span className="text-xs font-semibold text-slate-800 px-2 min-w-[88px] text-center">
                 {formatMonthLabel(budgetMonth)}
               </span>
               <button
                 onClick={() => setBudgetMonth((m) => shiftMonth(m, 1))}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70"
+                className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
                 aria-label="Bulan Berikutnya"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -547,65 +547,65 @@ export default function PlanPage({ initialTab = 'budget' }) {
             </div>
           </div>
 
-          <div className="glass-card rounded-2xl p-4 space-y-3 border-cyan-500/20">
+          <div className="glass-card rounded-2xl p-4 space-y-3 border-violet-200">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-[11px] text-slate-400">Terpakai dari Total Alokasi</p>
-                <p className="text-xl font-extrabold text-white mt-0.5 num-tabular">
+                <p className="text-[11px] text-slate-600">Terpakai dari Total Alokasi</p>
+                <p className="text-xl font-extrabold text-slate-900 mt-0.5 num-tabular">
                   {formatRupiah(totalBudgetedSpent, hideBalance)}
                 </p>
-                <p className="text-xs text-slate-400 mt-0.5 num-tabular">
+                <p className="text-xs text-slate-600 mt-0.5 num-tabular">
                   dari anggaran {formatRupiah(totalAllocated, hideBalance)}
                 </p>
               </div>
               <span
                 className={`text-sm font-black px-2.5 py-1 rounded-xl num-tabular ${
                   isTotalOver
-                    ? 'bg-rose-500/20 text-rose-300'
+                    ? 'bg-rose-100 text-rose-600'
                     : totalBudgetPct >= 80
-                    ? 'bg-amber-500/20 text-amber-300'
-                    : 'bg-emerald-500/20 text-emerald-300'
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'bg-emerald-100 text-emerald-700'
                 }`}
               >
                 {totalAllocated > 0 ? Math.round((totalBudgetedSpent / totalAllocated) * 100) : 0}%
               </span>
             </div>
 
-            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div className="h-2 rounded-full bg-indigo-50 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
                   isTotalOver
-                    ? 'bg-rose-500'
+                    ? 'bg-rose-600'
                     : totalBudgetPct >= 80
                     ? 'bg-amber-400'
-                    : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+                    : 'bg-gradient-to-r from-violet-600 to-indigo-600'
                 }`}
                 style={{ width: `${totalBudgetPct}%` }}
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-800/80">
+            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-indigo-100">
               <div>
-                <p className="text-[10px] text-slate-400">
+                <p className="text-[10px] text-slate-600">
                   {isTotalOver ? 'Melebihi Anggaran' : 'Sisa Anggaran'}
                 </p>
                 <p
                   className={`text-xs font-bold mt-0.5 num-tabular truncate ${
-                    isTotalOver ? 'text-rose-400' : 'text-emerald-400'
+                    isTotalOver ? 'text-rose-600' : 'text-emerald-700'
                   }`}
                 >
                   {formatRupiah(Math.abs(totalAllocated - totalBudgetedSpent), hideBalance)}
                 </p>
               </div>
               <div>
-                <p className="text-[10px] text-slate-400">
+                <p className="text-[10px] text-slate-600">
                   {totalMonthIncome > 0 ? 'Pemasukan Blm Dialokasi' : 'Pemasukan Bulan Ini'}
                 </p>
                 <p
                   className={`text-xs font-bold mt-0.5 num-tabular truncate ${
                     totalMonthIncome > 0 && unallocatedIncome < 0
-                      ? 'text-amber-400'
-                      : 'text-cyan-300'
+                      ? 'text-amber-700'
+                      : 'text-violet-600'
                   }`}
                 >
                   {totalMonthIncome > 0
@@ -616,7 +616,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
             </div>
 
             {overBudgetCount > 0 && (
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/25 text-rose-300 text-xs font-medium">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-medium">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{overBudgetCount} kategori melebihi batas anggaran bulan ini.</span>
               </div>
@@ -640,8 +640,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
                 onClick={() => setBudgetFilter(f.id)}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
                   budgetFilter === f.id
-                    ? 'bg-slate-100 text-slate-950'
-                    : 'glass-card text-slate-400'
+                    ? 'bg-indigo-100 text-violet-700'
+                    : 'glass-card text-slate-600'
                 }`}
               >
                 {f.label}
@@ -651,8 +651,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
           {filteredBudgetItems.length === 0 ? (
             <div className="glass-card rounded-2xl p-8 text-center">
-              <p className="text-sm font-medium text-slate-300">Belum ada kategori di filter ini</p>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-sm font-medium text-slate-600">Belum ada kategori di filter ini</p>
+              <p className="text-xs text-slate-600 mt-1">
                 Tekan tombol Tambah atau ketuk Edit pada kategori untuk menetapkan budget.
               </p>
             </div>
@@ -661,7 +661,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
               {filteredBudgetItems.map((cat) => {
                 const Icon = getIcon(cat.icon);
                 const barColor = cat.isOver
-                  ? 'bg-rose-500'
+                  ? 'bg-rose-600'
                   : cat.isWarn
                   ? 'bg-amber-400'
                   : 'bg-emerald-400';
@@ -678,19 +678,19 @@ export default function PlanPage({ initialTab = 'budget' }) {
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <h3 className="text-sm font-bold text-white truncate">{cat.name}</h3>
+                            <h3 className="text-sm font-bold text-slate-900 truncate">{cat.name}</h3>
                             {cat.isOver && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-600">
                                 OVER
                               </span>
                             )}
                             {cat.isWarn && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">
                                 {Math.round(cat.ratio)}%
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-slate-400 num-tabular truncate">
+                          <p className="text-xs text-slate-600 num-tabular truncate">
                             {cat.budget > 0
                               ? `${formatRupiah(cat.spent, hideBalance)} / ${formatRupiah(cat.budget, hideBalance)}`
                               : `Terpakai ${formatRupiah(cat.spent, hideBalance)} • Belum diatur`}
@@ -700,7 +700,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
                       <button
                         onClick={() => openEditBudget(cat)}
-                        className="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-cyan-300 text-xs font-semibold flex items-center gap-1 shrink-0 transition"
+                        className="px-3 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-100 text-violet-600 text-xs font-semibold flex items-center gap-1 shrink-0 transition"
                       >
                         <Pencil className="w-3 h-3" />
                         Edit
@@ -709,19 +709,19 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
                     {cat.budget > 0 && (
                       <div className="space-y-1">
-                        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-indigo-50 overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all duration-300 ${barColor}`}
                             style={{ width: `${Math.min(cat.ratio, 100)}%` }}
                           />
                         </div>
                         <div className="flex items-center justify-between text-[11px] num-tabular">
-                          <span className={cat.isOver ? 'text-rose-400 font-semibold' : 'text-slate-400'}>
+                          <span className={cat.isOver ? 'text-rose-600 font-semibold' : 'text-slate-600'}>
                             {cat.isOver
                               ? `Lebih ${formatRupiah(Math.abs(cat.remaining), hideBalance)}`
                               : `Sisa ${formatRupiah(cat.remaining, hideBalance)}`}
                           </span>
-                          <span className="text-slate-400 font-semibold">
+                          <span className="text-slate-600 font-semibold">
                             {Math.round(cat.ratio)}%
                           </span>
                         </div>
@@ -739,19 +739,19 @@ export default function PlanPage({ initialTab = 'budget' }) {
       {subTab === 'debts' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
-            <div className="glass-card rounded-2xl p-4 border-rose-500/20">
-              <div className="flex items-center gap-1.5 text-rose-400 text-[11px] font-medium">
+            <div className="glass-card rounded-2xl p-4 border-rose-200">
+              <div className="flex items-center gap-1.5 text-rose-600 text-[11px] font-medium">
                 <ArrowUpRight className="w-3.5 h-3.5" /> Total Hutang
               </div>
-              <p className="text-base font-bold text-white mt-1 num-tabular truncate">
+              <p className="text-base font-bold text-slate-900 mt-1 num-tabular truncate">
                 {formatRupiah(totalPayable, hideBalance)}
               </p>
             </div>
-            <div className="glass-card rounded-2xl p-4 border-cyan-500/20">
-              <div className="flex items-center gap-1.5 text-cyan-400 text-[11px] font-medium">
+            <div className="glass-card rounded-2xl p-4 border-violet-200">
+              <div className="flex items-center gap-1.5 text-violet-600 text-[11px] font-medium">
                 <ArrowDownLeft className="w-3.5 h-3.5" /> Total Piutang
               </div>
-              <p className="text-base font-bold text-white mt-1 num-tabular truncate">
+              <p className="text-base font-bold text-slate-900 mt-1 num-tabular truncate">
                 {formatRupiah(totalReceivable, hideBalance)}
               </p>
             </div>
@@ -764,8 +764,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
                 onClick={() => setDebtFilter(st)}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
                   debtFilter === st
-                    ? 'bg-slate-100 text-slate-950'
-                    : 'glass-card text-slate-400'
+                    ? 'bg-indigo-100 text-violet-700'
+                    : 'glass-card text-slate-600'
                 }`}
               >
                 {st === 'active' ? 'Berjalan' : 'Lunas'}
@@ -775,10 +775,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
           {filteredDebts.length === 0 ? (
             <div className="glass-card rounded-2xl p-8 text-center">
-              <p className="text-sm font-medium text-slate-300">
+              <p className="text-sm font-medium text-slate-600">
                 {debtFilter === 'active' ? 'Tidak ada catatan berjalan' : 'Belum ada riwayat lunas'}
               </p>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-slate-600 mt-1">
                 Tekan tombol Tambah di kanan atas untuk mencatat hutang atau piutang.
               </p>
             </div>
@@ -799,21 +799,21 @@ export default function PlanPage({ initialTab = 'budget' }) {
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                               isPayable
-                                ? 'bg-rose-500/20 text-rose-300'
-                                : 'bg-cyan-500/20 text-cyan-300'
+                                ? 'bg-rose-100 text-rose-600'
+                                : 'bg-violet-100 text-violet-600'
                             }`}
                           >
                             {isPayable ? 'HUTANG' : 'PIUTANG'}
                           </span>
                           {isOverdue && (
-                            <span className="text-[10px] font-semibold text-amber-400 flex items-center gap-0.5">
+                            <span className="text-[10px] font-semibold text-amber-700 flex items-center gap-0.5">
                               <Clock className="w-3 h-3" /> Jatuh Tempo
                             </span>
                           )}
                         </div>
-                        <h3 className="text-sm font-bold text-white mt-1.5 truncate">{d.person}</h3>
+                        <h3 className="text-sm font-bold text-slate-900 mt-1.5 truncate">{d.person}</h3>
                         {(d.dueDate || d.note) && (
-                          <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                          <p className="text-[11px] text-slate-600 truncate mt-0.5">
                             {d.dueDate ? `Tempo: ${formatDateShort(d.dueDate)}` : ''}
                             {d.dueDate && d.note ? ' • ' : ''}
                             {d.note}
@@ -822,25 +822,25 @@ export default function PlanPage({ initialTab = 'budget' }) {
                       </div>
 
                       <div className="text-right shrink-0">
-                        <p className="text-[10px] text-slate-400">
+                        <p className="text-[10px] text-slate-600">
                           {d.status === 'paid' ? 'Total' : 'Sisa'}
                         </p>
-                        <p className="text-sm font-bold text-white num-tabular">
+                        <p className="text-sm font-bold text-slate-900 num-tabular">
                           {formatRupiah(d.status === 'paid' ? d.amount : rem, hideBalance)}
                         </p>
                       </div>
                     </div>
 
                     <div className="space-y-1">
-                      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-indigo-50 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all ${
-                            isPayable ? 'bg-rose-500' : 'bg-cyan-400'
+                            isPayable ? 'bg-rose-600' : 'bg-violet-500'
                           }`}
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                      <div className="flex justify-between text-[10px] text-slate-400 num-tabular">
+                      <div className="flex justify-between text-[10px] text-slate-600 num-tabular">
                         <span>Terbayar {formatRupiah(paid, hideBalance)}</span>
                         <span>{pct.toFixed(0)}%</span>
                       </div>
@@ -849,7 +849,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     <div className="flex items-center justify-end gap-2 pt-1">
                       <button
                         onClick={() => db.debts.delete(d.id)}
-                        className="p-2 rounded-xl bg-slate-800/80 text-slate-400 hover:text-rose-400 transition"
+                        className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-rose-700 transition"
                         aria-label="Hapus"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -859,8 +859,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
                           onClick={() => openPayDebt(d)}
                           className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
                             isPayable
-                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30'
-                              : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/30'
+                              ? 'bg-rose-100 text-rose-600 border border-rose-200 hover:bg-rose-200'
+                              : 'bg-violet-100 text-violet-600 border border-violet-200 hover:bg-violet-200'
                           }`}
                         >
                           {isPayable ? 'Bayar Cicilan' : 'Terima Bayar'}
@@ -880,18 +880,18 @@ export default function PlanPage({ initialTab = 'budget' }) {
         <div className="space-y-4">
           <div className="glass-card rounded-2xl p-4 flex items-center justify-between">
             <div>
-              <p className="text-[11px] text-slate-400 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-cyan-400" /> Total Tabungan Impian
+              <p className="text-[11px] text-slate-600 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-violet-600" /> Total Tabungan Impian
               </p>
-              <p className="text-xl font-bold text-white mt-0.5 num-tabular">
+              <p className="text-xl font-bold text-slate-900 mt-0.5 num-tabular">
                 {formatRupiah(totalSaved, hideBalance)}
               </p>
-              <p className="text-[11px] text-slate-400 mt-0.5 num-tabular">
+              <p className="text-[11px] text-slate-600 mt-0.5 num-tabular">
                 dari target {formatRupiah(totalTarget, hideBalance)}
               </p>
             </div>
             <div className="text-right">
-              <span className="text-2xl font-black bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent num-tabular">
+              <span className="text-2xl font-black bg-gradient-to-r from-violet-600 to-indigo-600 bg-clip-text text-transparent num-tabular">
                 {totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0}%
               </span>
             </div>
@@ -899,8 +899,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
           {goals.length === 0 ? (
             <div className="glass-card rounded-2xl p-8 text-center">
-              <p className="text-sm font-medium text-slate-300">Belum ada target tabungan</p>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-sm font-medium text-slate-600">Belum ada target tabungan</p>
+              <p className="text-xs text-slate-600 mt-1">
                 Buat target seperti Dana Darurat, HP Baru, atau Liburan.
               </p>
             </div>
@@ -921,19 +921,18 @@ export default function PlanPage({ initialTab = 'budget' }) {
                             className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: g.color || '#06b6d4' }}
                           />
-                          <h3 className="text-sm font-bold text-white truncate">{g.name}</h3>
+                          <h3 className="text-sm font-bold text-slate-900 truncate">{g.name}</h3>
                         </div>
                         {g.deadline && (
-                          <p className="text-[11px] text-slate-400 mt-0.5">
+                          <p className="text-[11px] text-slate-600 mt-0.5">
                             Target: {formatDateShort(g.deadline)}
                           </p>
                         )}
                       </div>
                       <span
-                        className="text-xs font-bold px-2 py-0.5 rounded-lg num-tabular"
+                        className="text-xs font-bold px-2 py-0.5 rounded-lg num-tabular text-slate-900"
                         style={{
                           backgroundColor: `${g.color || '#06b6d4'}20`,
-                          color: g.color || '#06b6d4',
                         }}
                       >
                         {pct.toFixed(0)}%
@@ -941,17 +940,17 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     </div>
 
                     <div className="space-y-1.5">
-                      <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                      <div className="h-2 rounded-full bg-indigo-50 overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all duration-300"
                           style={{ width: `${pct}%`, backgroundColor: g.color || '#06b6d4' }}
                         />
                       </div>
                       <div className="flex justify-between text-xs num-tabular">
-                        <span className="font-semibold text-white">
+                        <span className="font-semibold text-slate-900">
                           {formatRupiah(g.savedAmount, hideBalance)}
                         </span>
-                        <span className="text-slate-400">
+                        <span className="text-slate-600">
                           {formatRupiah(g.targetAmount, hideBalance)}
                         </span>
                       </div>
@@ -960,19 +959,19 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     <div className="flex items-center justify-end gap-2 pt-1">
                       <button
                         onClick={() => db.goals.delete(g.id)}
-                        className="p-2 rounded-xl bg-slate-800/80 text-slate-400 hover:text-rose-400"
+                        className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-rose-700"
                         aria-label="Hapus Target"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                       {done ? (
-                        <span className="px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-bold flex items-center gap-1">
+                        <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" /> Tercapai
                         </span>
                       ) : (
                         <button
                           onClick={() => openTopupGoal(g)}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-bold hover:bg-emerald-500/30 transition"
+                          className="px-3.5 py-2 rounded-xl bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold hover:bg-emerald-200 transition"
                         >
                           + Setor
                         </button>
@@ -991,8 +990,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
         <div className="space-y-3">
           {recurring.length === 0 ? (
             <div className="glass-card rounded-2xl p-8 text-center">
-              <p className="text-sm font-medium text-slate-300">Belum ada tagihan rutin</p>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-sm font-medium text-slate-600">Belum ada tagihan rutin</p>
+              <p className="text-xs text-slate-600 mt-1">
                 Catat biaya bulanan seperti Listrik, WiFi, atau Cicilan agar bisa dibayar 1 klik.
               </p>
             </div>
@@ -1006,14 +1005,14 @@ export default function PlanPage({ initialTab = 'budget' }) {
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-violet-500/20 text-violet-300">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-violet-100 text-violet-600">
                         TGL {item.dueDay}
                       </span>
-                      <h3 className="text-sm font-bold text-white truncate">{item.name}</h3>
+                      <h3 className="text-sm font-bold text-slate-900 truncate">{item.name}</h3>
                     </div>
                     <p
                       className={`text-sm font-bold mt-1 num-tabular ${
-                        item.type === 'income' ? 'text-emerald-400' : 'text-rose-400'
+                        item.type === 'income' ? 'text-emerald-700' : 'text-rose-600'
                       }`}
                     >
                       {item.type === 'income' ? '+' : '-'}
@@ -1024,18 +1023,18 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => db.recurring.delete(item.id)}
-                      className="p-2 rounded-xl bg-slate-800/80 text-slate-400 hover:text-rose-400"
+                      className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-rose-700"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
                     {isPaidThisMonth ? (
-                      <span className="px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-400 text-xs font-bold flex items-center gap-1">
+                      <span className="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" /> Lunas
                       </span>
                     ) : (
                       <button
                         onClick={() => handlePayRecurring(item)}
-                        className="px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-bold active:scale-95 transition"
+                        className="px-3.5 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold active:scale-95 transition"
                       >
                         Catat
                       </button>
@@ -1050,10 +1049,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
       {/* MODAL MULTI-FUNGSI */}
       {modalMode && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center">
-          <div className="w-full max-w-md bg-slate-900 rounded-t-3xl border-t border-slate-700/60 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end justify-center">
+          <div className="w-full max-w-md bg-white rounded-t-3xl border-t border-indigo-100 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold text-white">
+              <h2 className="text-base font-bold text-slate-900">
                 {modalMode === 'editBudget' && 'Edit Anggaran'}
                 {modalMode === 'addBudgetCat' && 'Tambah Anggaran Baru'}
                 {modalMode === 'addDebt' && 'Catat Hutang / Piutang'}
@@ -1065,7 +1064,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
               </h2>
               <button
                 onClick={closeModal}
-                className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white"
+                className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-slate-900"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1075,7 +1074,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
             {modalMode === 'editBudget' && (
               <form onSubmit={handleSaveEditBudget} className="space-y-3.5">
                 <div>
-                  <label className="text-[11px] text-slate-400 block mb-1.5">
+                  <label className="text-[11px] text-slate-600 block mb-1.5">
                     Nama Anggaran
                   </label>
                   <input
@@ -1086,13 +1085,13 @@ export default function PlanPage({ initialTab = 'budget' }) {
                       setBudgetForm({ ...budgetForm, name: e.target.value });
                       setError('');
                     }}
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-500"
                     autoFocus
                   />
                 </div>
 
                 <div>
-                  <label className="text-[11px] text-slate-400 block mb-1.5">Warna</label>
+                  <label className="text-[11px] text-slate-600 block mb-1.5">Warna</label>
                   <div className="flex gap-2.5">
                     {BUDGET_COLORS.map((c) => (
                       <button
@@ -1112,16 +1111,16 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   setBudgetForm({ ...budgetForm, icon: iconName })
                 )}
 
-                <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5">
+                <div className="rounded-2xl bg-slate-50 border border-indigo-100 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-[11px] text-slate-400">
+                    <label className="text-[11px] text-slate-600">
                       Batas Anggaran Bulanan (Rp)
                     </label>
                     {selectedItem?.budget > 0 && (
                       <button
                         type="button"
                         onClick={handleResetBudget}
-                        className="text-[11px] text-amber-400 hover:underline font-semibold"
+                        className="text-[11px] text-amber-700 hover:underline font-semibold"
                       >
                         Reset Batas (Rp 0)
                       </button>
@@ -1135,7 +1134,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     onChange={(e) =>
                       setBudgetForm({ ...budgetForm, amount: e.target.value.replace(/\D/g, '') })
                     }
-                    className="w-full bg-transparent text-2xl font-bold text-white num-tabular focus:outline-none"
+                    className="w-full bg-transparent text-2xl font-bold text-slate-900 num-tabular focus:outline-none"
                   />
                   <div className="flex gap-1.5">
                     {BUDGET_QUICK_AMOUNTS.map((q) => (
@@ -1148,7 +1147,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                             amount: String((Number(prev.amount) || 0) + q.value),
                           }))
                         }
-                        className="flex-1 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-cyan-300"
+                        className="flex-1 py-1.5 rounded-lg bg-white border border-indigo-100 text-[11px] font-semibold text-violet-600"
                       >
                         {q.label}
                       </button>
@@ -1157,7 +1156,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                 </div>
 
                 {error && (
-                  <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">
+                  <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
                     {error}
                   </p>
                 )}
@@ -1166,14 +1165,14 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   <button
                     type="button"
                     onClick={handleDeleteBudgetCategory}
-                    className="px-4 py-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25 flex items-center justify-center gap-1.5 text-xs font-bold"
+                    className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 flex items-center justify-center gap-1.5 text-xs font-bold"
                     aria-label="Hapus Anggaran"
                   >
                     <Trash2 className="w-4 h-4" /> Hapus
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-sm"
+                    className="flex-1 py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-bold text-sm"
                   >
                     Update Anggaran
                   </button>
@@ -1184,7 +1183,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
             {/* FORM TAMBAH ALOKASI / ANGGARAN BARU */}
             {modalMode === 'addBudgetCat' && (
               <form onSubmit={handleSaveAddBudget} className="space-y-3.5">
-                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800">
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-50 border border-indigo-100">
                   <button
                     type="button"
                     onClick={() => {
@@ -1193,8 +1192,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     }}
                     className={`py-2 rounded-lg text-xs font-bold ${
                       newBudgetCatForm.mode === 'new'
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'text-slate-400'
+                        ? 'bg-emerald-700 text-white'
+                        : 'text-slate-600'
                     }`}
                   >
                     Anggaran Baru
@@ -1207,8 +1206,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     }}
                     className={`py-2 rounded-lg text-xs font-bold ${
                       newBudgetCatForm.mode === 'existing'
-                        ? 'bg-cyan-500 text-slate-950'
-                        : 'text-slate-400'
+                        ? 'bg-violet-600 text-white'
+                        : 'text-slate-600'
                     }`}
                   >
                     Kategori Ada
@@ -1221,7 +1220,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     onChange={(e) =>
                       setNewBudgetCatForm({ ...newBudgetCatForm, categoryId: e.target.value })
                     }
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white"
+                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900"
                   >
                     {expenseCategories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1238,11 +1237,11 @@ export default function PlanPage({ initialTab = 'budget' }) {
                       onChange={(e) =>
                         setNewBudgetCatForm({ ...newBudgetCatForm, name: e.target.value })
                       }
-                      className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-500"
                       autoFocus
                     />
                     <div>
-                      <label className="text-[11px] text-slate-400 block mb-1.5">Warna Kategori</label>
+                      <label className="text-[11px] text-slate-600 block mb-1.5">Warna Kategori</label>
                       <div className="flex gap-2.5">
                         {BUDGET_COLORS.map((c) => (
                           <button
@@ -1268,8 +1267,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   </>
                 )}
 
-                <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5">
-                  <label className="text-[11px] text-slate-400 block">
+                <div className="rounded-2xl bg-slate-50 border border-indigo-100 p-3.5 space-y-2.5">
+                  <label className="text-[11px] text-slate-600 block">
                     Nominal Alokasi Bulanan (Rp)
                   </label>
                   <input
@@ -1283,7 +1282,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                         amount: e.target.value.replace(/\D/g, ''),
                       })
                     }
-                    className="w-full bg-transparent text-2xl font-bold text-white num-tabular focus:outline-none"
+                    className="w-full bg-transparent text-2xl font-bold text-slate-900 num-tabular focus:outline-none"
                   />
                   <div className="flex gap-1.5">
                     {BUDGET_QUICK_AMOUNTS.map((q) => (
@@ -1296,7 +1295,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                             amount: String((Number(prev.amount) || 0) + q.value),
                           }))
                         }
-                        className="flex-1 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-semibold text-cyan-300"
+                        className="flex-1 py-1.5 rounded-lg bg-white border border-indigo-100 text-[11px] font-semibold text-violet-600"
                       >
                         {q.label}
                       </button>
@@ -1304,10 +1303,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   </div>
                 </div>
 
-                {error && <p className="text-xs text-rose-400">{error}</p>}
+                {error && <p className="text-xs text-rose-600">{error}</p>}
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-sm"
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-bold text-sm"
                 >
                   Simpan Anggaran
                 </button>
@@ -1317,12 +1316,12 @@ export default function PlanPage({ initialTab = 'budget' }) {
             {/* FORM TAMBAH HUTANG / PIUTANG */}
             {modalMode === 'addDebt' && (
               <form onSubmit={handleSaveDebt} className="space-y-3.5">
-                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800">
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-50 border border-indigo-100">
                   <button
                     type="button"
                     onClick={() => setDebtForm({ ...debtForm, type: 'payable' })}
                     className={`py-2 rounded-lg text-xs font-bold ${
-                      debtForm.type === 'payable' ? 'bg-rose-500 text-white' : 'text-slate-400'
+                      debtForm.type === 'payable' ? 'bg-rose-600 text-white' : 'text-slate-600'
                     }`}
                   >
                     Saya Berhutang
@@ -1331,7 +1330,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     type="button"
                     onClick={() => setDebtForm({ ...debtForm, type: 'receivable' })}
                     className={`py-2 rounded-lg text-xs font-bold ${
-                      debtForm.type === 'receivable' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400'
+                      debtForm.type === 'receivable' ? 'bg-violet-600 text-white' : 'text-slate-600'
                     }`}
                   >
                     Piutang (Dipinjam)
@@ -1343,7 +1342,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   placeholder="Nama orang / lembaga"
                   value={debtForm.person}
                   onChange={(e) => setDebtForm({ ...debtForm, person: e.target.value })}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-500"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-500"
                 />
 
                 <input
@@ -1354,37 +1353,37 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   onChange={(e) =>
                     setDebtForm({ ...debtForm, amount: e.target.value.replace(/\D/g, '') })
                   }
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-bold text-white focus:outline-none focus:border-cyan-500"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-violet-500"
                 />
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Jatuh Tempo</label>
+                    <label className="text-[11px] text-slate-600 block mb-1">Jatuh Tempo</label>
                     <input
                       type="date"
                       value={debtForm.dueDate}
                       onChange={(e) => setDebtForm({ ...debtForm, dueDate: e.target.value })}
-                      className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Catatan</label>
+                    <label className="text-[11px] text-slate-600 block mb-1">Catatan</label>
                     <input
                       type="text"
                       placeholder="Opsional"
                       value={debtForm.note}
                       onChange={(e) => setDebtForm({ ...debtForm, note: e.target.value })}
-                      className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
                     />
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 text-xs text-slate-300 pt-1">
+                <label className="flex items-center gap-2 text-xs text-slate-600 pt-1">
                   <input
                     type="checkbox"
                     checked={debtForm.syncWallet}
                     onChange={(e) => setDebtForm({ ...debtForm, syncWallet: e.target.checked })}
-                    className="accent-emerald-500"
+                    className="accent-violet-600"
                   />
                   Sinkronkan langsung ke saldo dompet
                 </label>
@@ -1393,7 +1392,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   <select
                     value={debtForm.walletId}
                     onChange={(e) => setDebtForm({ ...debtForm, walletId: e.target.value })}
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white"
+                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
                   >
                     {wallets.map((w) => (
                       <option key={w.id} value={w.id}>{w.name}</option>
@@ -1401,10 +1400,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   </select>
                 )}
 
-                {error && <p className="text-xs text-rose-400">{error}</p>}
+                {error && <p className="text-xs text-rose-600">{error}</p>}
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+                  className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm"
                 >
                   Simpan
                 </button>
@@ -1414,8 +1413,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
             {/* FORM BAYAR CICILAN HUTANG */}
             {modalMode === 'payDebt' && (
               <form onSubmit={handlePayDebt} className="space-y-3.5">
-                <p className="text-xs text-slate-400">
-                  Pihak: <span className="text-white font-semibold">{selectedItem?.person}</span>
+                <p className="text-xs text-slate-600">
+                  Pihak: <span className="text-slate-900 font-semibold">{selectedItem?.person}</span>
                 </p>
                 <input
                   type="text"
@@ -1425,14 +1424,14 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   onChange={(e) =>
                     setPayForm({ ...payForm, amount: e.target.value.replace(/\D/g, '') })
                   }
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-base font-bold text-white"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-base font-bold text-slate-900"
                 />
-                <label className="flex items-center gap-2 text-xs text-slate-300">
+                <label className="flex items-center gap-2 text-xs text-slate-600">
                   <input
                     type="checkbox"
                     checked={payForm.syncWallet}
                     onChange={(e) => setPayForm({ ...payForm, syncWallet: e.target.checked })}
-                    className="accent-emerald-500"
+                    className="accent-violet-600"
                   />
                   Potong / tambah saldo dompet otomatis
                 </label>
@@ -1440,17 +1439,17 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   <select
                     value={payForm.walletId}
                     onChange={(e) => setPayForm({ ...payForm, walletId: e.target.value })}
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white"
+                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
                   >
                     {wallets.map((w) => (
                       <option key={w.id} value={w.id}>{w.name}</option>
                     ))}
                   </select>
                 )}
-                {error && <p className="text-xs text-rose-400">{error}</p>}
+                {error && <p className="text-xs text-rose-600">{error}</p>}
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+                  className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm"
                 >
                   Konfirmasi Pembayaran
                 </button>
@@ -1465,7 +1464,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   placeholder="Nama target (contoh: Dana Darurat)"
                   value={goalForm.name}
                   onChange={(e) => setGoalForm({ ...goalForm, name: e.target.value })}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900"
                 />
                 <input
                   type="text"
@@ -1475,11 +1474,11 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   onChange={(e) =>
                     setGoalForm({ ...goalForm, targetAmount: e.target.value.replace(/\D/g, '') })
                   }
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-bold text-white"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm font-bold text-slate-900"
                 />
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Sudah Terkumpul</label>
+                    <label className="text-[11px] text-slate-600 block mb-1">Sudah Terkumpul</label>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -1488,21 +1487,21 @@ export default function PlanPage({ initialTab = 'budget' }) {
                       onChange={(e) =>
                         setGoalForm({ ...goalForm, savedAmount: e.target.value.replace(/\D/g, '') })
                       }
-                      className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] text-slate-400 block mb-1">Batas Waktu</label>
+                    <label className="text-[11px] text-slate-600 block mb-1">Batas Waktu</label>
                     <input
                       type="date"
                       value={goalForm.deadline}
                       onChange={(e) => setGoalForm({ ...goalForm, deadline: e.target.value })}
-                      className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs text-white"
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="text-[11px] text-slate-400 block mb-1.5">Warna Aksen</label>
+                  <label className="text-[11px] text-slate-600 block mb-1.5">Warna Aksen</label>
                   <div className="flex gap-2.5">
                     {GOAL_COLORS.map((c) => (
                       <button
@@ -1517,10 +1516,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     ))}
                   </div>
                 </div>
-                {error && <p className="text-xs text-rose-400">{error}</p>}
+                {error && <p className="text-xs text-rose-600">{error}</p>}
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+                  className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm"
                 >
                   Simpan Target
                 </button>
@@ -1538,15 +1537,15 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   onChange={(e) =>
                     setTopupForm({ ...topupForm, amount: e.target.value.replace(/\D/g, '') })
                   }
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-base font-bold text-white"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-base font-bold text-slate-900"
                   autoFocus
                 />
-                <label className="flex items-center gap-2 text-xs text-slate-300">
+                <label className="flex items-center gap-2 text-xs text-slate-600">
                   <input
                     type="checkbox"
                     checked={topupForm.syncWallet}
                     onChange={(e) => setTopupForm({ ...topupForm, syncWallet: e.target.checked })}
-                    className="accent-emerald-500"
+                    className="accent-violet-600"
                   />
                   Potong saldo dari dompet
                 </label>
@@ -1554,17 +1553,17 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   <select
                     value={topupForm.walletId}
                     onChange={(e) => setTopupForm({ ...topupForm, walletId: e.target.value })}
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white"
+                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
                   >
                     {wallets.map((w) => (
                       <option key={w.id} value={w.id}>{w.name}</option>
                     ))}
                   </select>
                 )}
-                {error && <p className="text-xs text-rose-400">{error}</p>}
+                {error && <p className="text-xs text-rose-600">{error}</p>}
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+                  className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm"
                 >
                   Setor Sekarang
                 </button>
@@ -1579,7 +1578,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   placeholder="Nama tagihan (contoh: WiFi, Listrik, Kos)"
                   value={recForm.name}
                   onChange={(e) => setRecForm({ ...recForm, name: e.target.value })}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900"
                 />
                 <div className="grid grid-cols-2 gap-2.5">
                   <input
@@ -1590,7 +1589,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     onChange={(e) =>
                       setRecForm({ ...recForm, amount: e.target.value.replace(/\D/g, '') })
                     }
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-bold text-white"
+                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm font-bold text-slate-900"
                   />
                   <input
                     type="number"
@@ -1599,22 +1598,22 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     placeholder="Tgl (1-31)"
                     value={recForm.dueDay}
                     onChange={(e) => setRecForm({ ...recForm, dueDay: e.target.value })}
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-sm text-white"
+                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-sm text-slate-900"
                   />
                 </div>
                 <select
                   value={recForm.walletId}
                   onChange={(e) => setRecForm({ ...recForm, walletId: e.target.value })}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
                 >
                   {wallets.map((w) => (
                     <option key={w.id} value={w.id}>Dompet: {w.name}</option>
                   ))}
                 </select>
-                {error && <p className="text-xs text-rose-400">{error}</p>}
+                {error && <p className="text-xs text-rose-600">{error}</p>}
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+                  className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm"
                 >
                   Simpan Tagihan
                 </button>

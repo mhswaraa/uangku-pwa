@@ -222,10 +222,10 @@ export default function DailyMealPage() {
 
   const statusColor =
     stats.status === 'AMAN'
-      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+      ? 'bg-emerald-400/30 text-white border-emerald-200/50'
       : stats.status === 'WASPADA'
-      ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
-      : 'bg-rose-500/20 text-rose-300 border-rose-400/40';
+      ? 'bg-amber-400/30 text-white border-amber-200/50'
+      : 'bg-rose-400/30 text-white border-rose-200/50';
 
   const formatNum = (v) => (v ? Number(v).toLocaleString('id-ID') : '');
 
@@ -234,25 +234,25 @@ export default function DailyMealPage() {
       {/* Header & Pemilih Bulan */}
       <header className="flex items-center justify-between gap-2 pt-2">
         <div>
-          <p className="text-xs uppercase tracking-wider text-cyan-400 font-semibold">
+          <p className="text-xs uppercase tracking-wider text-violet-600 font-semibold">
             Monitoring Harian
           </p>
-          <h1 className="text-xl font-bold text-white">Uang Makan 3x</h1>
+          <h1 className="text-xl font-bold text-slate-900">Uang Makan 3x</h1>
         </div>
 
         <div className="flex items-center gap-1 glass-card rounded-xl p-1">
           <button
             onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
-            className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-600 hover:bg-indigo-50"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-xs font-semibold text-white px-2 min-w-[96px] text-center">
+          <span className="text-xs font-semibold text-slate-900 px-2 min-w-[96px] text-center">
             {formatMonthLabel(selectedMonth)}
           </span>
           <button
             onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
-            className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-600 hover:bg-indigo-50"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -260,21 +260,24 @@ export default function DailyMealPage() {
       </header>
 
       {/* Kartu Utama: Sisa Uang, Status AMAN, & Batas Aman Dinamis */}
-      <section className="rounded-3xl p-5 bg-gradient-to-br from-slate-900 via-emerald-950/75 to-cyan-950/70 border border-cyan-400/25 shadow-xl space-y-4">
-        <div className="flex items-start justify-between gap-2">
+      <section className="relative rounded-[28px] p-5 hero-gradient text-white overflow-hidden space-y-4">
+        <div className="absolute -right-10 -top-12 w-40 h-40 rounded-full bg-white/10 pointer-events-none" />
+        <div className="absolute -left-12 -bottom-16 w-40 h-40 rounded-full bg-indigo-900/20 pointer-events-none" />
+
+        <div className="relative z-10 flex items-start justify-between gap-2">
           <div>
-            <p className="text-xs text-slate-300">Sisa Anggaran Makan</p>
-            <h2 className="text-2xl font-extrabold text-white mt-0.5 num-tabular">
+            <p className="text-xs font-medium text-white/90">Sisa Anggaran Makan</p>
+            <h2 className="text-3xl font-extrabold text-white mt-1 tracking-tight num-tabular">
               {formatRupiah(stats.remainingMoney, hideBalance)}
             </h2>
           </div>
-          <span className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1 ${statusColor}`}>
+          <span className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1 shrink-0 ${statusColor}`}>
             <ShieldCheck className="w-3.5 h-3.5" /> {stats.status}
           </span>
         </div>
 
         {/* Anggaran Bulanan (Bisa diedit 1 klik) */}
-        <div className="flex items-center justify-between text-xs bg-slate-950/50 rounded-xl px-3.5 py-2.5 border border-white/10">
+        <div className="relative z-10 flex items-center justify-between text-xs bg-white/15 rounded-2xl px-3.5 py-2.5 border border-white/20">
           {isEditingBudget ? (
             <div className="flex items-center gap-2 w-full">
               <input
@@ -282,24 +285,24 @@ export default function DailyMealPage() {
                 inputMode="numeric"
                 value={formatNum(budgetInput)}
                 onChange={(e) => setBudgetInput(e.target.value.replace(/\D/g, ''))}
-                className="flex-1 bg-slate-900 border border-cyan-500 rounded-lg px-2.5 py-1 text-sm font-bold text-white focus:outline-none"
+                className="flex-1 bg-white border border-white/40 rounded-lg px-2.5 py-1 text-sm font-bold text-slate-900 focus:outline-none"
                 autoFocus
               />
-              <button onClick={saveBudget} className="p-1.5 rounded-lg bg-emerald-500 text-slate-950">
+              <button onClick={saveBudget} className="p-1.5 rounded-lg bg-white text-violet-700">
                 <Check className="w-4 h-4" />
               </button>
-              <button onClick={() => setIsEditingBudget(false)} className="p-1.5 rounded-lg bg-slate-800 text-slate-300">
+              <button onClick={() => setIsEditingBudget(false)} className="p-1.5 rounded-lg bg-white/20 text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
           ) : (
             <>
-              <span className="text-slate-300">
+              <span className="text-white/90">
                 Anggaran: <strong className="text-white num-tabular">{formatRupiah(monthlyBudget, hideBalance)}</strong>
               </span>
               <button
                 onClick={openEditBudget}
-                className="text-cyan-400 font-semibold flex items-center gap-1"
+                className="text-white font-bold flex items-center gap-1"
               >
                 <Pencil className="w-3.5 h-3.5" /> Ubah
               </button>
@@ -308,22 +311,22 @@ export default function DailyMealPage() {
         </div>
 
         {/* 3 Metrik Utama Harian */}
-        <div className="grid grid-cols-3 gap-2 pt-1">
-          <div className="bg-slate-950/45 rounded-xl p-2.5 border border-white/5">
-            <p className="text-[11px] text-slate-400">Terpakai</p>
-            <p className="text-xs font-bold text-rose-300 mt-0.5 num-tabular truncate">
+        <div className="relative z-10 grid grid-cols-3 gap-2 pt-1">
+          <div className="bg-white/15 rounded-2xl p-2.5 border border-white/25">
+            <p className="text-[11px] text-white/90">Terpakai</p>
+            <p className="text-xs font-bold text-white mt-0.5 num-tabular truncate">
               {formatRupiah(stats.totalUsed, hideBalance)}
             </p>
           </div>
-          <div className="bg-slate-950/45 rounded-xl p-2.5 border border-white/5">
-            <p className="text-[11px] text-slate-400">Batas Aman</p>
-            <p className="text-xs font-bold text-emerald-300 mt-0.5 num-tabular truncate">
+          <div className="bg-white/15 rounded-2xl p-2.5 border border-white/25">
+            <p className="text-[11px] text-white/90">Batas Aman</p>
+            <p className="text-xs font-bold text-white mt-0.5 num-tabular truncate">
               {formatRupiah(Math.round(stats.safeLimit), hideBalance)}
             </p>
           </div>
-          <div className="bg-slate-950/45 rounded-xl p-2.5 border border-white/5">
-            <p className="text-[11px] text-slate-400">Rata-rata</p>
-            <p className="text-xs font-bold text-cyan-300 mt-0.5 num-tabular truncate">
+          <div className="bg-white/15 rounded-2xl p-2.5 border border-white/25">
+            <p className="text-[11px] text-white/90">Rata-rata</p>
+            <p className="text-xs font-bold text-white mt-0.5 num-tabular truncate">
               {formatRupiah(Math.round(stats.avgActual), hideBalance)}
             </p>
           </div>
@@ -334,16 +337,16 @@ export default function DailyMealPage() {
       <section className="glass-card rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-bold text-white">Grafik Pengeluaran Harian</h3>
-            <p className="text-xs text-slate-400">
+            <h3 className="text-sm font-bold text-slate-900">Grafik Pengeluaran Harian</h3>
+            <p className="text-xs text-slate-600">
               Target: {formatRupiah(Math.round(stats.targetPerDay), hideBalance)}/hari
             </p>
           </div>
           <div className="flex items-center gap-2 text-[11px]">
-            <span className="flex items-center gap-1 text-emerald-400">
+            <span className="flex items-center gap-1 text-emerald-700">
               <span className="w-2 h-2 rounded-full bg-emerald-400" /> Aman ({stats.safeDays})
             </span>
-            <span className="flex items-center gap-1 text-rose-400">
+            <span className="flex items-center gap-1 text-rose-600">
               <span className="w-2 h-2 rounded-full bg-rose-400" /> Over ({stats.overDays})
             </span>
           </div>
@@ -357,7 +360,7 @@ export default function DailyMealPage() {
               className="absolute left-0 right-0 border-t border-dashed border-amber-400/70 pointer-events-none z-10"
               style={{ bottom: `${targetLineBottomPct}%` }}
             >
-              <span className="absolute right-0 -top-4 text-[10px] font-semibold text-amber-300 bg-slate-950/80 px-1.5 rounded">
+              <span className="absolute right-0 -top-4 text-[10px] font-semibold text-amber-700 bg-indigo-50/80 px-1.5 rounded">
                 Target
               </span>
             </div>
@@ -378,10 +381,10 @@ export default function DailyMealPage() {
                     <div
                       className={`w-full rounded-t-md transition-all ${
                         d.totalDaily === 0
-                          ? 'bg-slate-800/70'
+                          ? 'bg-indigo-100'
                           : d.isOver
                           ? 'bg-gradient-to-t from-rose-600 to-rose-400'
-                          : 'bg-gradient-to-t from-emerald-600 to-cyan-400'
+                          : 'bg-gradient-to-t from-violet-600 to-indigo-600'
                       }`}
                       style={{ height: `${Math.min(100, barPct)}%` }}
                     />
@@ -399,7 +402,7 @@ export default function DailyMealPage() {
             {dailyList.map((d) => (
               <span
                 key={d.date}
-                className="text-center text-[8px] sm:text-[9px] leading-none text-slate-400 num-tabular overflow-visible whitespace-nowrap"
+                className="text-center text-[8px] sm:text-[9px] leading-none text-slate-600 num-tabular overflow-visible whitespace-nowrap"
               >
                 {d.day}
               </span>
@@ -411,8 +414,8 @@ export default function DailyMealPage() {
       {/* Grafik 2: Analitik Komposisi Pagi / Siang / Malam / Lain-lain */}
       <section className="glass-card rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-white">Analitik Waktu Makan</h3>
-          <span className="text-xs font-semibold text-cyan-300">
+          <h3 className="text-sm font-bold text-slate-900">Analitik Waktu Makan</h3>
+          <span className="text-xs font-semibold text-violet-600">
             Makan {stats.mealPct}% : Lain {stats.otherPct}%
           </span>
         </div>
@@ -429,16 +432,16 @@ export default function DailyMealPage() {
             return (
               <div key={slot.label} className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-2 text-slate-200 font-medium">
+                  <span className="flex items-center gap-2 text-slate-800 font-medium">
                     <Icon className="w-3.5 h-3.5" style={{ color: slot.color }} />
                     {slot.label}
                   </span>
-                  <span className="font-bold text-white num-tabular">
+                  <span className="font-bold text-slate-900 num-tabular">
                     {formatRupiah(slot.val, hideBalance)}{' '}
-                    <span className="text-slate-400 font-normal">({pct.toFixed(0)}%)</span>
+                    <span className="text-slate-600 font-normal">({pct.toFixed(0)}%)</span>
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-2 rounded-full bg-indigo-50 overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-300"
                     style={{ width: `${pct}%`, backgroundColor: slot.color }}
@@ -450,40 +453,40 @@ export default function DailyMealPage() {
         </div>
 
         {/* Ringkasan KPI Tambahan (Seperti Header Excel) */}
-        <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-800">
-          <div className="bg-slate-950/60 rounded-xl p-3">
-            <p className="text-[11px] text-slate-400 flex items-center gap-1">
-              <Flame className="w-3.5 h-3.5 text-amber-400" /> Makan Termahal
+        <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-indigo-100">
+          <div className="bg-indigo-50/60 rounded-xl p-3">
+            <p className="text-[11px] text-slate-600 flex items-center gap-1">
+              <Flame className="w-3.5 h-3.5 text-amber-700" /> Makan Termahal
             </p>
-            <p className="text-sm font-bold text-white mt-0.5">{stats.expensiveSlot}</p>
+            <p className="text-sm font-bold text-slate-900 mt-0.5">{stats.expensiveSlot}</p>
           </div>
-          <div className="bg-slate-950/60 rounded-xl p-3">
-            <p className="text-[11px] text-slate-400 flex items-center gap-1">
+          <div className="bg-indigo-50/60 rounded-xl p-3">
+            <p className="text-[11px] text-slate-600 flex items-center gap-1">
               {stats.diffVsTarget >= 0 ? (
-                <TrendingDown className="w-3.5 h-3.5 text-emerald-400" />
+                <TrendingDown className="w-3.5 h-3.5 text-emerald-700" />
               ) : (
-                <TrendingUp className="w-3.5 h-3.5 text-rose-400" />
+                <TrendingUp className="w-3.5 h-3.5 text-rose-600" />
               )}
               Selisih vs Target
             </p>
             <p
               className={`text-sm font-bold mt-0.5 num-tabular ${
-                stats.diffVsTarget >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                stats.diffVsTarget >= 0 ? 'text-emerald-700' : 'text-rose-600'
               }`}
             >
               {stats.diffVsTarget >= 0 ? '+' : ''}
               {formatRupiah(Math.round(stats.diffVsTarget), hideBalance)}
             </p>
           </div>
-          <div className="bg-slate-950/60 rounded-xl p-3">
-            <p className="text-[11px] text-slate-400">Hari Terboros</p>
-            <p className="text-sm font-bold text-rose-300 mt-0.5 num-tabular">
+          <div className="bg-indigo-50/60 rounded-xl p-3">
+            <p className="text-[11px] text-slate-600">Hari Terboros</p>
+            <p className="text-sm font-bold text-rose-600 mt-0.5 num-tabular">
               {formatRupiah(stats.maxDay, hideBalance)}
             </p>
           </div>
-          <div className="bg-slate-950/60 rounded-xl p-3">
-            <p className="text-[11px] text-slate-400">Hari Terhemat</p>
-            <p className="text-sm font-bold text-emerald-300 mt-0.5 num-tabular">
+          <div className="bg-indigo-50/60 rounded-xl p-3">
+            <p className="text-[11px] text-slate-600">Hari Terhemat</p>
+            <p className="text-sm font-bold text-emerald-700 mt-0.5 num-tabular">
               {formatRupiah(stats.minDay, hideBalance)}
             </p>
           </div>
@@ -493,10 +496,10 @@ export default function DailyMealPage() {
       {/* Daftar Catatan Harian (Tanggal 1 - 31) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-white">Catatan Harian</h3>
+          <h3 className="text-sm font-bold text-slate-900">Catatan Harian</h3>
           <button
             onClick={() => setShowAllDays((v) => !v)}
-            className="text-xs font-semibold text-cyan-400"
+            className="text-xs font-semibold text-violet-600"
           >
             {showAllDays ? 'Tampilkan Terisi Saja' : 'Tampilkan Semua Hari'}
           </button>
@@ -504,7 +507,7 @@ export default function DailyMealPage() {
 
         <div className="space-y-2.5">
           {visibleDays.length === 0 ? (
-            <div className="glass-card rounded-2xl p-6 text-center text-xs text-slate-400">
+            <div className="glass-card rounded-2xl p-6 text-center text-xs text-slate-600">
               Belum ada catatan di bulan ini. Pilih "Tampilkan Semua Hari" untuk mulai mengisi.
             </div>
           ) : (
@@ -515,9 +518,9 @@ export default function DailyMealPage() {
                 className={`glass-card rounded-2xl p-3.5 cursor-pointer active:scale-[0.99] transition border ${
                   item.totalDaily > 0
                     ? item.isOver
-                      ? 'border-rose-500/35'
-                      : 'border-emerald-500/25'
-                    : 'border-slate-800/80 opacity-80'
+                      ? 'border-rose-300'
+                      : 'border-emerald-200'
+                    : 'border-indigo-100 opacity-80'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -526,16 +529,16 @@ export default function DailyMealPage() {
                       className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center font-bold num-tabular ${
                         item.totalDaily > 0
                           ? item.isOver
-                            ? 'bg-rose-500/20 text-rose-300'
-                            : 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-slate-800 text-slate-400'
+                            ? 'bg-rose-100 text-rose-600'
+                            : 'bg-emerald-100 text-emerald-700'
+                          : 'bg-indigo-50 text-slate-600'
                       }`}
                     >
                       <span className="text-sm leading-none">{String(item.day).padStart(2, '0')}</span>
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-white">{item.dayName}</p>
-                      <p className="text-xs text-slate-400 num-tabular">
+                      <p className="text-sm font-bold text-slate-900">{item.dayName}</p>
+                      <p className="text-xs text-slate-600 num-tabular">
                         Sisa: {formatRupiah(item.remainingBudget, hideBalance)}
                       </p>
                     </div>
@@ -545,16 +548,16 @@ export default function DailyMealPage() {
                     <p
                       className={`text-sm font-bold num-tabular ${
                         item.totalDaily === 0
-                          ? 'text-slate-500'
+                          ? 'text-slate-600'
                           : item.isOver
-                          ? 'text-rose-400'
-                          : 'text-emerald-400'
+                          ? 'text-rose-600'
+                          : 'text-emerald-700'
                       }`}
                     >
                       {item.totalDaily > 0 ? formatRupiah(item.totalDaily, hideBalance) : 'Ketuk isi'}
                     </p>
                     {item.totalDaily > 0 && (
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-slate-600">
                         Sub Makan: {formatRupiah(item.subTotalMeal, hideBalance)}
                       </p>
                     )}
@@ -563,28 +566,28 @@ export default function DailyMealPage() {
 
                 {/* Rincian 4 Slot (Pagi, Siang, Malam, Lain) jika sudah terisi */}
                 {item.totalDaily > 0 && (
-                  <div className="grid grid-cols-4 gap-1.5 mt-3 pt-2.5 border-t border-slate-800/80 text-center">
-                    <div className="bg-slate-950/60 rounded-lg py-1 px-1">
-                      <p className="text-[10px] text-amber-400">Pagi</p>
-                      <p className="text-[11px] font-semibold text-white num-tabular truncate">
+                  <div className="grid grid-cols-4 gap-1.5 mt-3 pt-2.5 border-t border-indigo-100 text-center">
+                    <div className="bg-indigo-50/60 rounded-lg py-1 px-1">
+                      <p className="text-[10px] font-semibold text-amber-700">Pagi</p>
+                      <p className="text-[11px] font-semibold text-slate-900 num-tabular truncate">
                         {item.morning ? `${(item.morning / 1000).toFixed(0)}rb` : '-'}
                       </p>
                     </div>
-                    <div className="bg-slate-950/60 rounded-lg py-1 px-1">
-                      <p className="text-[10px] text-cyan-400">Siang</p>
-                      <p className="text-[11px] font-semibold text-white num-tabular truncate">
+                    <div className="bg-indigo-50/60 rounded-lg py-1 px-1">
+                      <p className="text-[10px] font-semibold text-cyan-700">Siang</p>
+                      <p className="text-[11px] font-semibold text-slate-900 num-tabular truncate">
                         {item.lunch ? `${(item.lunch / 1000).toFixed(0)}rb` : '-'}
                       </p>
                     </div>
-                    <div className="bg-slate-950/60 rounded-lg py-1 px-1">
-                      <p className="text-[10px] text-violet-400">Malam</p>
-                      <p className="text-[11px] font-semibold text-white num-tabular truncate">
+                    <div className="bg-indigo-50/60 rounded-lg py-1 px-1">
+                      <p className="text-[10px] font-semibold text-violet-700">Malam</p>
+                      <p className="text-[11px] font-semibold text-slate-900 num-tabular truncate">
                         {item.dinner ? `${(item.dinner / 1000).toFixed(0)}rb` : '-'}
                       </p>
                     </div>
-                    <div className="bg-slate-950/60 rounded-lg py-1 px-1">
-                      <p className="text-[10px] text-pink-400">Lain</p>
-                      <p className="text-[11px] font-semibold text-white num-tabular truncate">
+                    <div className="bg-indigo-50/60 rounded-lg py-1 px-1">
+                      <p className="text-[10px] font-semibold text-pink-700">Lain</p>
+                      <p className="text-[11px] font-semibold text-slate-900 num-tabular truncate">
                         {item.other ? `${(item.other / 1000).toFixed(0)}rb` : '-'}
                       </p>
                     </div>
@@ -592,7 +595,7 @@ export default function DailyMealPage() {
                 )}
 
                 {item.note && (
-                  <p className="text-xs text-slate-400 mt-2 truncate">Catatan: {item.note}</p>
+                  <p className="text-xs text-slate-600 mt-2 truncate">Catatan: {item.note}</p>
                 )}
               </div>
             ))
@@ -602,19 +605,19 @@ export default function DailyMealPage() {
 
       {/* Modal Input Cepat Pagi / Siang / Malam / Lain-lain */}
       {editingDay && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center">
-          <div className="w-full max-w-md bg-slate-900 rounded-t-3xl border-t border-slate-700/60 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end justify-center">
+          <div className="w-full max-w-md bg-white rounded-t-3xl border-t border-indigo-100 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <Utensils className="w-4 h-4 text-cyan-400" />
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Utensils className="w-4 h-4 text-violet-600" />
                   {editingDay.dayName}, {editingDay.date.slice(8, 10)}
                 </h2>
-                <p className="text-xs text-slate-400">Isi pengeluaran makan & lainnya</p>
+                <p className="text-xs text-slate-600">Isi pengeluaran makan & lainnya</p>
               </div>
               <button
                 onClick={() => setEditingDay(null)}
-                className="p-2 rounded-xl bg-slate-800 text-slate-300"
+                className="p-2 rounded-xl bg-indigo-50 text-slate-600"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -625,12 +628,12 @@ export default function DailyMealPage() {
               <div className="grid grid-cols-2 gap-2.5">
                 {[
                   { key: 'morning', label: 'Makan Pagi', color: 'focus:border-amber-400' },
-                  { key: 'lunch', label: 'Makan Siang', color: 'focus:border-cyan-400' },
+                  { key: 'lunch', label: 'Makan Siang', color: 'focus:border-violet-500' },
                   { key: 'dinner', label: 'Makan Malam', color: 'focus:border-violet-400' },
                   { key: 'other', label: 'Lain-lain', color: 'focus:border-pink-400' },
                 ].map((f) => (
                   <div key={f.key}>
-                    <label className="text-xs font-medium text-slate-300 block mb-1">
+                    <label className="text-xs font-medium text-slate-600 block mb-1">
                       {f.label}
                     </label>
                     <input
@@ -645,8 +648,8 @@ export default function DailyMealPage() {
                           [f.key]: e.target.value.replace(/\D/g, ''),
                         })
                       }
-                      className={`w-full rounded-xl bg-slate-950 border px-3 py-2.5 text-sm font-bold text-white num-tabular focus:outline-none ${
-                        activeField === f.key ? 'border-cyan-400' : 'border-slate-800'
+                      className={`w-full rounded-xl bg-slate-50 border px-3 py-2.5 text-sm font-bold text-slate-900 num-tabular focus:outline-none ${
+                        activeField === f.key ? 'border-violet-500' : 'border-indigo-100'
                       } ${f.color}`}
                     />
                   </div>
@@ -655,7 +658,7 @@ export default function DailyMealPage() {
 
               {/* Tombol Tambah Cepat ke Kolom Aktif */}
               <div>
-                <p className="text-[11px] text-slate-400 mb-1.5">
+                <p className="text-[11px] text-slate-600 mb-1.5">
                   Tambah cepat ke kolom aktif:
                 </p>
                 <div className="grid grid-cols-4 gap-2">
@@ -664,7 +667,7 @@ export default function DailyMealPage() {
                       key={amt}
                       type="button"
                       onClick={() => addQuickToField(amt)}
-                      className="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-cyan-300 active:scale-95 transition"
+                      className="py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-xs font-bold text-violet-600 active:scale-95 transition"
                     >
                       +{amt / 1000}rb
                     </button>
@@ -673,7 +676,7 @@ export default function DailyMealPage() {
               </div>
 
               <div>
-                <label className="text-xs font-medium text-slate-300 block mb-1">
+                <label className="text-xs font-medium text-slate-600 block mb-1">
                   Catatan (Opsional)
                 </label>
                 <input
@@ -681,13 +684,13 @@ export default function DailyMealPage() {
                   placeholder="Contoh: Nasi padang + es teh"
                   value={editingDay.note}
                   onChange={(e) => setEditingDay({ ...editingDay, note: e.target.value })}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-500"
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-sm shadow-lg"
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-bold text-sm shadow-lg"
               >
                 Simpan Catatan Hari Ini
               </button>

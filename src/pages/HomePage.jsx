@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Eye, EyeOff, Settings, ArrowDownLeft, ArrowUpRight,
-  ArrowLeftRight, Plus, Target, Handshake, Sparkles, PieChart, AlertTriangle
+  ArrowLeftRight, Plus, Target, Handshake, Sparkles, PieChart, AlertTriangle, Wallet
 } from 'lucide-react';
 import { db } from '../db/database';
 import { formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon } from '../utils/format';
@@ -127,41 +127,39 @@ export default function HomePage({
 
   const healthBadgeClass =
     monthlyIncome === 0
-      ? 'bg-slate-800/80 text-slate-300 border-slate-700'
+      ? 'bg-white/15 text-white border-white/30'
       : savingRate >= 20
-      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
+      ? 'bg-emerald-400/30 text-white border-emerald-200/50'
       : savingRate >= 0
-      ? 'bg-amber-500/20 text-amber-300 border-amber-400/30'
-      : 'bg-rose-500/20 text-rose-300 border-rose-400/30';
+      ? 'bg-amber-400/30 text-white border-amber-200/50'
+      : 'bg-rose-400/30 text-white border-rose-200/50';
 
   return (
-    <div className="space-y-6 pb-4 animate-page">
+    <div className="space-y-5 pb-4 animate-page">
       {/* Header */}
       <header className="flex items-center justify-between pt-2">
-        <div>
-          <p className="text-[11px] uppercase tracking-widest text-cyan-400 font-semibold">
-            UangKu v2
-          </p>
-          <h1 className="text-xl font-bold tracking-tight text-white">Ringkasan</h1>
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-full bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-violet-500/25">
+            <Wallet className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-[11px] text-slate-600 font-medium">Halo, selamat datang 👋</p>
+            <h1 className="text-base font-extrabold tracking-tight text-slate-900">
+              Kelola Uangmu
+            </h1>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={toggleHideBalance}
-            className="p-2.5 rounded-xl glass-card text-slate-300 hover:text-white active:scale-95 transition"
-            aria-label="Sembunyikan Saldo"
-          >
-            {hideBalance ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-          </button>
-          <button
             onClick={onGoStats}
-            className="p-2.5 rounded-xl glass-card text-slate-300 hover:text-cyan-300 active:scale-95 transition"
+            className="p-2.5 rounded-2xl bg-white border border-indigo-100 text-slate-600 shadow-sm active:scale-95 transition"
             aria-label="Statistik"
           >
             <PieChart className="w-4 h-4" />
           </button>
           <button
             onClick={onGoSettings}
-            className="p-2.5 rounded-xl glass-card text-slate-300 hover:text-cyan-300 active:scale-95 transition"
+            className="p-2.5 rounded-2xl bg-white border border-indigo-100 text-slate-600 shadow-sm active:scale-95 transition"
             aria-label="Setelan"
           >
             <Settings className="w-4 h-4" />
@@ -169,64 +167,95 @@ export default function HomePage({
         </div>
       </header>
 
-      {/* Hero Card: Kekayaan Bersih & Arus Kas */}
-      <section className="relative rounded-3xl p-5 overflow-hidden border border-cyan-400/25 shadow-[0_12px_40px_rgba(6,182,212,0.16)] bg-gradient-to-br from-slate-900 via-emerald-950/80 to-cyan-950/70">
-        <div className="absolute -right-12 -top-12 w-40 h-40 rounded-full bg-cyan-400/15 blur-2xl pointer-events-none" />
-        <div className="absolute -left-10 -bottom-12 w-36 h-36 rounded-full bg-emerald-400/15 blur-2xl pointer-events-none" />
+      {/* Hero Card: Saldo Utama */}
+      <section className="relative rounded-[28px] p-5 overflow-hidden hero-gradient text-white">
+        <div className="absolute -right-10 -top-12 w-40 h-40 rounded-full bg-white/10 pointer-events-none" />
+        <div className="absolute -left-12 -bottom-16 w-40 h-40 rounded-full bg-indigo-900/20 pointer-events-none" />
 
         <div className="relative z-10">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-cyan-100/80">Total Saldo Kas</p>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-medium text-white/90">Total Saldo</p>
+                <button
+                  onClick={toggleHideBalance}
+                  className="p-1.5 rounded-lg bg-white/15 text-white active:scale-95 transition"
+                  aria-label="Sembunyikan Saldo"
+                >
+                  {hideBalance ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <h2 className="text-3xl font-extrabold text-white mt-1.5 tracking-tight num-tabular">
+                {formatRupiah(totalCash, hideBalance)}
+              </h2>
+            </div>
+            <div className="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+              <Wallet className="w-5 h-5 text-white" />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 mt-3">
             <span className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border ${healthBadgeClass}`}>
               {healthLabel}
             </span>
+            {(totalPayable > 0 || totalReceivable > 0) && (
+              <span className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-white/15 text-white/90 num-tabular">
+                Bersih: {formatRupiah(netWorth, hideBalance)}
+              </span>
+            )}
           </div>
 
-          <h2 className="text-3xl font-extrabold text-white mt-1.5 tracking-tight num-tabular">
-            {formatRupiah(totalCash, hideBalance)}
-          </h2>
+          <div className="flex gap-2 mt-4">
+            <button
+              onClick={() => onQuickAdd('income')}
+              className="flex-1 py-2.5 rounded-2xl bg-white text-violet-700 text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.5} /> Tambah Uang
+            </button>
+            <button
+              onClick={onGoHistory}
+              className="flex-1 py-2.5 rounded-2xl bg-white/15 border border-white/20 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition"
+            >
+              <ArrowLeftRight className="w-4 h-4" /> Riwayat
+            </button>
+          </div>
+        </div>
+      </section>
 
-          {(totalPayable > 0 || totalReceivable > 0) && (
-            <p className="text-[11px] text-slate-300/85 mt-1 num-tabular">
-              Kekayaan Bersih: <span className="font-semibold text-cyan-300">{formatRupiah(netWorth, hideBalance)}</span>
+      {/* Ringkasan Pemasukan & Pengeluaran */}
+      <section className="grid grid-cols-2 gap-3">
+        <div className="glass-card rounded-2xl p-3.5 flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <ArrowDownLeft className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] text-slate-600 font-medium">Pemasukan</p>
+            <p className="text-xs font-bold text-slate-900 truncate num-tabular">
+              {formatRupiah(monthlyIncome, hideBalance)}
             </p>
-          )}
+          </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-3 mt-5 pt-4 border-t border-white/10">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/25 flex items-center justify-center text-emerald-300 shrink-0">
-                <ArrowDownLeft className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] text-slate-300/75">Pemasukan</p>
-                <p className="text-sm font-bold text-white truncate num-tabular">
-                  {formatRupiah(monthlyIncome, hideBalance)}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/25 flex items-center justify-center text-rose-300 shrink-0">
-                <ArrowUpRight className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] text-slate-300/75">Pengeluaran</p>
-                <p className="text-sm font-bold text-white truncate num-tabular">
-                  {formatRupiah(monthlyExpense, hideBalance)}
-                </p>
-              </div>
-            </div>
+        <div className="glass-card rounded-2xl p-3.5 flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+            <ArrowUpRight className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] text-slate-600 font-medium">Pengeluaran</p>
+            <p className="text-xs font-bold text-slate-900 truncate num-tabular">
+              {formatRupiah(monthlyExpense, hideBalance)}
+            </p>
           </div>
         </div>
       </section>
 
       {/* Aksi Cepat (Quick Actions) */}
-      <section className="grid grid-cols-4 gap-2">
+      <section className="grid grid-cols-4 gap-2.5">
         {[
-          { label: 'Keluar', icon: ArrowUpRight, color: 'text-rose-400 bg-rose-500/15', onClick: () => onQuickAdd('expense') },
-          { label: 'Masuk', icon: ArrowDownLeft, color: 'text-emerald-400 bg-emerald-500/15', onClick: () => onQuickAdd('income') },
-          { label: 'Transfer', icon: ArrowLeftRight, color: 'text-cyan-400 bg-cyan-500/15', onClick: () => onQuickAdd('transfer') },
-          { label: 'Rencana', icon: Target, color: 'text-violet-400 bg-violet-500/15', onClick: onGoPlan },
+          { label: 'Keluar', icon: ArrowUpRight, color: 'bg-rose-100 text-rose-600', onClick: () => onQuickAdd('expense') },
+          { label: 'Masuk', icon: ArrowDownLeft, color: 'bg-emerald-100 text-emerald-700', onClick: () => onQuickAdd('income') },
+          { label: 'Transfer', icon: ArrowLeftRight, color: 'bg-violet-100 text-violet-600', onClick: () => onQuickAdd('transfer') },
+          { label: 'Rencana', icon: Target, color: 'bg-sky-100 text-sky-700', onClick: onGoPlan },
         ].map((act) => {
           const Icon = act.icon;
           return (
@@ -235,10 +264,10 @@ export default function HomePage({
               onClick={act.onClick}
               className="glass-card rounded-2xl py-3 flex flex-col items-center gap-1.5 active:scale-95 transition"
             >
-              <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${act.color}`}>
-                <Icon className="w-4 h-4" />
+              <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${act.color}`}>
+                <Icon className="w-5 h-5" />
               </div>
-              <span className="text-[11px] font-semibold text-slate-200">{act.label}</span>
+              <span className="text-[11px] font-semibold text-slate-700">{act.label}</span>
             </button>
           );
         })}
@@ -247,10 +276,10 @@ export default function HomePage({
       {/* Carousel Kartu ATM & Dompet */}
       <section>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-slate-200">Kartu ATM & Dompet</h3>
+          <h3 className="text-sm font-bold text-slate-900">Kartu & Dompet</h3>
           <button
             onClick={openAddWallet}
-            className="flex items-center gap-1 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
+            className="flex items-center gap-1 text-xs font-bold text-violet-600 hover:text-violet-700"
           >
             <Plus className="w-3.5 h-3.5" /> Tambah
           </button>
@@ -268,9 +297,9 @@ export default function HomePage({
 
           <button
             onClick={openAddWallet}
-            className="min-w-[120px] h-[155px] rounded-2xl border-2 border-dashed border-slate-700/80 glass-card text-slate-400 hover:text-cyan-400 flex flex-col items-center justify-center gap-2 shrink-0 snap-center transition"
+            className="min-w-[120px] h-[155px] rounded-2xl border-2 border-dashed border-indigo-200 bg-white/70 text-slate-600 hover:text-violet-600 flex flex-col items-center justify-center gap-2 shrink-0 snap-center transition"
           >
-            <div className="w-10 h-10 rounded-full bg-slate-800/90 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-full bg-violet-100 flex items-center justify-center text-violet-600">
               <Plus className="w-5 h-5" />
             </div>
             <span className="text-xs font-medium">Tambah Kartu</span>
@@ -286,15 +315,17 @@ export default function HomePage({
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <PieChart className="w-4 h-4 text-cyan-400" />
-              <span className="text-xs font-semibold text-slate-200">Alokasi Anggaran</span>
+              <span className="w-7 h-7 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center">
+                <PieChart className="w-4 h-4" />
+              </span>
+              <span className="text-xs font-bold text-slate-900">Alokasi Anggaran</span>
             </div>
             {budgetSummary.overCount > 0 ? (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 flex items-center gap-1">
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-600 flex items-center gap-1">
                 <AlertTriangle className="w-3 h-3" /> {budgetSummary.overCount} Over
               </span>
             ) : (
-              <span className="text-[11px] font-semibold text-cyan-400">
+              <span className="text-[11px] font-bold text-violet-600">
                 {budgetSummary.budgetedCount > 0 ? `${Math.round(budgetSummary.pct)}%` : 'Atur'}
               </span>
             )}
@@ -302,29 +333,29 @@ export default function HomePage({
 
           {budgetSummary.totalBudget > 0 ? (
             <>
-              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-1.5 rounded-full bg-indigo-100 overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all ${
                     budgetSummary.totalSpent > budgetSummary.totalBudget
-                      ? 'bg-rose-500'
+                      ? 'bg-rose-600'
                       : budgetSummary.pct >= 80
                       ? 'bg-amber-400'
-                      : 'bg-gradient-to-r from-emerald-400 to-cyan-400'
+                      : 'bg-gradient-to-r from-violet-600 to-indigo-600'
                   }`}
                   style={{ width: `${budgetSummary.pct}%` }}
                 />
               </div>
               <div className="flex items-center justify-between text-[11px] num-tabular">
-                <span className="text-slate-300 font-semibold">
+                <span className="text-slate-900 font-bold">
                   {formatRupiah(budgetSummary.totalSpent, hideBalance)}
                 </span>
-                <span className="text-slate-400">
+                <span className="text-slate-600">
                   dari {formatRupiah(budgetSummary.totalBudget, hideBalance)}
                 </span>
               </div>
             </>
           ) : (
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-600">
               Belum ada alokasi bulanan. Ketuk untuk mengatur budget tiap kategori.
             </p>
           )}
@@ -337,11 +368,13 @@ export default function HomePage({
           onClick={onGoPlan}
           className="glass-card rounded-2xl p-3.5 text-left active:scale-[0.98] transition"
         >
-          <div className="flex items-center justify-between text-rose-400">
-            <Handshake className="w-4 h-4" />
-            <span className="text-[10px] font-semibold text-slate-400">Hutang Aktif</span>
+          <div className="flex items-center justify-between">
+            <span className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center">
+              <Handshake className="w-4 h-4" />
+            </span>
+            <span className="text-[10px] font-semibold text-slate-600">Hutang Aktif</span>
           </div>
-          <p className="text-sm font-bold text-white mt-2 num-tabular truncate">
+          <p className="text-sm font-extrabold text-slate-900 mt-2 num-tabular truncate">
             {formatRupiah(totalPayable, hideBalance)}
           </p>
         </button>
@@ -350,11 +383,13 @@ export default function HomePage({
           onClick={onGoPlan}
           className="glass-card rounded-2xl p-3.5 text-left active:scale-[0.98] transition"
         >
-          <div className="flex items-center justify-between text-cyan-400">
-            <Sparkles className="w-4 h-4" />
-            <span className="text-[10px] font-semibold text-slate-400">Target Aktif</span>
+          <div className="flex items-center justify-between">
+            <span className="w-8 h-8 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center">
+              <Sparkles className="w-4 h-4" />
+            </span>
+            <span className="text-[10px] font-semibold text-slate-600">Target Aktif</span>
           </div>
-          <p className="text-sm font-bold text-white mt-2">
+          <p className="text-sm font-extrabold text-slate-900 mt-2">
             {activeGoalsCount} Impian
           </p>
         </button>
@@ -363,11 +398,11 @@ export default function HomePage({
       {/* Transaksi Terakhir (Ketuk untuk Edit) */}
       <section>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-slate-200">Transaksi Terakhir</h3>
+          <h3 className="text-sm font-bold text-slate-900">Transaksi Terakhir</h3>
           {transactions.length > 0 && (
             <button
               onClick={onGoHistory}
-              className="text-xs font-semibold text-cyan-400 hover:text-cyan-300"
+              className="text-xs font-bold text-violet-600 hover:text-violet-700"
             >
               Lihat Semua
             </button>
@@ -376,41 +411,41 @@ export default function HomePage({
 
         {recentTx.length === 0 ? (
           <div className="glass-card rounded-2xl p-8 text-center">
-            <p className="text-sm font-medium text-slate-300">Belum ada transaksi</p>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-sm font-semibold text-slate-700">Belum ada transaksi</p>
+            <p className="text-xs text-slate-600 mt-1">
               Tekan tombol + di bawah untuk mulai mencatat.
             </p>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="glass-card rounded-2xl p-1.5 space-y-0.5">
             {recentTx.map((tx) => {
               const isTransfer = tx.type === 'transfer';
               const cat = categoryMap[tx.categoryId];
               const fromWallet = walletMap[tx.walletId];
               const toWallet = walletMap[tx.toWalletId];
               const Icon = isTransfer ? ArrowLeftRight : getIcon(cat?.icon);
-              const iconColor = isTransfer ? '#38bdf8' : cat?.color || '#64748b';
+              const iconColor = isTransfer ? '#6d4aff' : cat?.color || '#64748b';
 
               return (
                 <div
                   key={tx.id}
                   onClick={() => onEditTx(tx)}
-                  className="glass-card flex items-center justify-between p-3.5 rounded-2xl cursor-pointer active:scale-[0.99] transition"
+                  className="flex items-center justify-between p-2.5 rounded-xl cursor-pointer active:scale-[0.99] hover:bg-indigo-50/60 transition"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: `${iconColor}20`, color: iconColor }}
+                      className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${iconColor}1f`, color: iconColor }}
                     >
                       <Icon className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-100 truncate">
+                      <p className="text-sm font-semibold text-slate-900 truncate">
                         {isTransfer
                           ? `${fromWallet?.name || 'Dompet'} → ${toWallet?.name || 'Dompet'}`
                           : cat?.name || tx.note || 'Transaksi'}
                       </p>
-                      <p className="text-xs text-slate-400 truncate">
+                      <p className="text-xs text-slate-600 truncate">
                         {formatDateShort(tx.date)} • {tx.note || fromWallet?.name}
                       </p>
                     </div>
@@ -419,10 +454,10 @@ export default function HomePage({
                   <p
                     className={`text-sm font-bold shrink-0 ml-2 num-tabular ${
                       tx.type === 'income'
-                        ? 'text-emerald-400'
+                        ? 'text-emerald-700'
                         : tx.type === 'expense'
-                        ? 'text-rose-400'
-                        : 'text-cyan-400'
+                        ? 'text-rose-600'
+                        : 'text-violet-600'
                     }`}
                   >
                     {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}

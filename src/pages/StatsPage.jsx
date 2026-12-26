@@ -153,8 +153,8 @@ export default function StatsPage() {
 
   const renderIconPicker = (selectedIcon, accentColor, onSelect) => (
     <div>
-      <label className="text-[10px] text-slate-400 block mb-1">Pilih Ikon</label>
-      <div className="grid grid-cols-6 gap-1.5 max-h-28 overflow-y-auto p-1 rounded-xl bg-slate-950 border border-slate-800">
+      <label className="text-[10px] text-slate-600 block mb-1">Pilih Ikon</label>
+      <div className="grid grid-cols-6 gap-1.5 max-h-28 overflow-y-auto p-1 rounded-xl bg-slate-50 border border-indigo-100">
         {CATEGORY_ICON_OPTIONS.map((iconName) => {
           const IconComp = getIcon(iconName);
           const isSelected = selectedIcon === iconName;
@@ -165,8 +165,8 @@ export default function StatsPage() {
               onClick={() => onSelect(iconName)}
               className={`h-8 rounded-lg flex items-center justify-center transition ${
                 isSelected
-                  ? 'ring-2 ring-cyan-400 bg-slate-800'
-                  : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                  ? 'ring-2 ring-violet-500 bg-indigo-50'
+                  : 'bg-white text-slate-600 hover:text-slate-800'
               }`}
               style={
                 isSelected
@@ -187,20 +187,20 @@ export default function StatsPage() {
     <div className="space-y-5 pb-4 animate-page">
       {/* Header & Pemilih Bulan */}
       <header className="flex items-center justify-between pt-2">
-        <h1 className="text-xl font-bold text-white">Statistik</h1>
+        <h1 className="text-xl font-bold text-slate-900">Statistik</h1>
         <div className="flex items-center gap-1 glass-card rounded-xl p-1">
           <button
             onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-xs font-semibold text-slate-200 px-2 min-w-[105px] text-center">
+          <span className="text-xs font-semibold text-slate-800 px-2 min-w-[105px] text-center">
             {formatMonthLabel(selectedMonth)}
           </span>
           <button
             onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -212,7 +212,7 @@ export default function StatsPage() {
         <button
           onClick={() => setViewType('expense')}
           className={`py-2 rounded-xl text-xs font-bold transition ${
-            viewType === 'expense' ? 'bg-rose-500 text-white' : 'text-slate-400'
+            viewType === 'expense' ? 'bg-rose-600 text-white' : 'text-slate-600'
           }`}
         >
           Pengeluaran
@@ -220,7 +220,7 @@ export default function StatsPage() {
         <button
           onClick={() => setViewType('income')}
           className={`py-2 rounded-xl text-xs font-bold transition ${
-            viewType === 'income' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
+            viewType === 'income' ? 'bg-emerald-700 text-white' : 'text-slate-600'
           }`}
         >
           Pemasukan
@@ -236,7 +236,7 @@ export default function StatsPage() {
               cy="80"
               r={radius}
               fill="transparent"
-              stroke="#1e293b"
+              stroke="#ecebff"
               strokeWidth="18"
             />
             {chartSegments.map((seg) => (
@@ -256,17 +256,17 @@ export default function StatsPage() {
           </svg>
 
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider">
+            <span className="text-[10px] text-slate-600 uppercase tracking-wider">
               Total {viewType === 'expense' ? 'Keluar' : 'Masuk'}
             </span>
-            <span className="text-sm font-bold text-white mt-0.5 truncate max-w-[115px] num-tabular">
+            <span className="text-sm font-bold text-slate-900 mt-0.5 truncate max-w-[115px] num-tabular">
               {formatRupiah(totalAmount, hideBalance)}
             </span>
           </div>
         </div>
 
         {breakdown.length === 0 ? (
-          <p className="text-xs text-slate-500 mt-4">
+          <p className="text-xs text-slate-600 mt-4">
             Belum ada data {viewType === 'expense' ? 'pengeluaran' : 'pemasukan'} di bulan ini.
           </p>
         ) : (
@@ -283,16 +283,16 @@ export default function StatsPage() {
                       >
                         <Icon className="w-3.5 h-3.5" />
                       </span>
-                      <span className="font-medium text-slate-200 truncate">{item.name}</span>
+                      <span className="font-medium text-slate-800 truncate">{item.name}</span>
                     </div>
                     <div className="text-right shrink-0 ml-2 num-tabular">
-                      <span className="font-semibold text-white">
+                      <span className="font-semibold text-slate-900">
                         {formatRupiah(item.spent, hideBalance)}
                       </span>
-                      <span className="text-slate-400 ml-1.5">({item.pct.toFixed(0)}%)</span>
+                      <span className="text-slate-600 ml-1.5">({item.pct.toFixed(0)}%)</span>
                     </div>
                   </div>
-                  <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-indigo-50 overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all duration-300"
                       style={{
@@ -312,60 +312,60 @@ export default function StatsPage() {
       {viewType === 'expense' && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-200">Anggaran Bulanan</h2>
+            <h2 className="text-sm font-bold text-slate-800">Anggaran Bulanan</h2>
             <button
               onClick={() => {
                 setEditingBudgetId(null);
                 setIsAddingBudget((v) => !v);
                 setAddError('');
               }}
-              className="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold flex items-center gap-1"
+              className="px-2.5 py-1 rounded-lg bg-violet-100 border border-violet-200 text-violet-600 text-xs font-semibold flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" /> Tambah
             </button>
           </div>
 
           {isAddingBudget && (
-            <form onSubmit={handleAddBudget} className="p-3.5 rounded-2xl glass-card border-cyan-500/30 space-y-2.5">
+            <form onSubmit={handleAddBudget} className="p-3.5 rounded-2xl glass-card border-violet-200 space-y-2.5">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">Nama Anggaran</label>
+                  <label className="text-[10px] text-slate-600 block mb-1">Nama Anggaran</label>
                   <input
                     type="text"
                     placeholder="Contoh: Bensin"
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+                    className="w-full rounded-xl bg-slate-50 border border-indigo-200 px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-violet-500"
                     autoFocus
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">Batas Bulanan (Rp)</label>
+                  <label className="text-[10px] text-slate-600 block mb-1">Batas Bulanan (Rp)</label>
                   <input
                     type="text"
                     inputMode="numeric"
                     placeholder="0"
                     value={newBudget ? Number(newBudget).toLocaleString('id-ID') : ''}
                     onChange={(e) => setNewBudget(e.target.value.replace(/\D/g, ''))}
-                    className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs font-bold text-white num-tabular focus:outline-none focus:border-cyan-400"
+                    className="w-full rounded-xl bg-slate-50 border border-indigo-200 px-3 py-1.5 text-xs font-bold text-slate-900 num-tabular focus:outline-none focus:border-violet-500"
                   />
                 </div>
               </div>
 
               {renderIconPicker(newIcon, '#06b6d4', setNewIcon)}
 
-              {addError && <p className="text-[11px] text-rose-400">{addError}</p>}
+              {addError && <p className="text-[11px] text-rose-600">{addError}</p>}
               <div className="flex justify-end gap-1.5">
                 <button
                   type="button"
                   onClick={() => setIsAddingBudget(false)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300"
+                  className="px-3 py-1.5 rounded-lg bg-indigo-50 text-xs text-slate-600"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold"
                 >
                   Simpan Baru
                 </button>
@@ -381,10 +381,10 @@ export default function StatsPage() {
               const isOver = budget > 0 && spent > budget;
               const isWarn = budget > 0 && ratio >= 80 && !isOver;
               const barColor = isOver
-                ? 'bg-rose-500'
+                ? 'bg-rose-600'
                 : isWarn
                 ? 'bg-amber-400'
-                : 'bg-emerald-500';
+                : 'bg-emerald-600';
               const Icon = getIcon(cat.icon);
               const isEditing = editingBudgetId === cat.id;
 
@@ -399,8 +399,8 @@ export default function StatsPage() {
                         <Icon className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-100 truncate">{cat.name}</p>
-                        <p className="text-[11px] text-slate-400 num-tabular">
+                        <p className="text-xs font-bold text-slate-900 truncate">{cat.name}</p>
+                        <p className="text-[11px] text-slate-600 num-tabular">
                           {budget > 0
                             ? `${formatRupiah(spent, hideBalance)} / ${formatRupiah(budget, hideBalance)}`
                             : 'Belum diatur'}
@@ -411,7 +411,7 @@ export default function StatsPage() {
                     {!isEditing && (
                       <button
                         onClick={() => startEditBudget(cat)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-semibold text-cyan-300 hover:bg-slate-700 shrink-0"
+                        className="px-2.5 py-1 rounded-lg bg-indigo-50 text-[11px] font-semibold text-violet-600 hover:bg-indigo-100 shrink-0"
                       >
                         Edit
                       </button>
@@ -419,10 +419,10 @@ export default function StatsPage() {
                   </div>
 
                   {isEditing && (
-                    <div className="space-y-2.5 pt-1.5 border-t border-slate-800/80">
+                    <div className="space-y-2.5 pt-1.5 border-t border-indigo-100">
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">
+                          <label className="text-[10px] text-slate-600 block mb-1">
                             Nama Anggaran
                           </label>
                           <input
@@ -430,12 +430,12 @@ export default function StatsPage() {
                             placeholder="Nama anggaran"
                             value={nameInput}
                             onChange={(e) => setNameInput(e.target.value)}
-                            className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+                            className="w-full rounded-xl bg-slate-50 border border-indigo-200 px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-violet-500"
                             autoFocus
                           />
                         </div>
                         <div>
-                          <label className="text-[10px] text-slate-400 block mb-1">
+                          <label className="text-[10px] text-slate-600 block mb-1">
                             Batas Bulanan (Rp)
                           </label>
                           <input
@@ -444,20 +444,20 @@ export default function StatsPage() {
                             placeholder="0"
                             value={budgetInput ? Number(budgetInput).toLocaleString('id-ID') : ''}
                             onChange={(e) => setBudgetInput(e.target.value.replace(/\D/g, ''))}
-                            className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs font-bold text-white num-tabular focus:outline-none focus:border-cyan-400"
+                            className="w-full rounded-xl bg-slate-50 border border-indigo-200 px-3 py-1.5 text-xs font-bold text-slate-900 num-tabular focus:outline-none focus:border-violet-500"
                           />
                         </div>
                       </div>
 
                       {renderIconPicker(iconInput, cat.color || '#06b6d4', setIconInput)}
 
-                      {editError && <p className="text-[11px] text-rose-400">{editError}</p>}
+                      {editError && <p className="text-[11px] text-rose-600">{editError}</p>}
 
                       <div className="flex items-center justify-between pt-0.5">
                         <button
                           type="button"
                           onClick={() => deleteCategory(cat.id)}
-                          className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 text-[11px] font-semibold flex items-center gap-1"
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 text-[11px] font-semibold flex items-center gap-1"
                         >
                           <Trash2 className="w-3.5 h-3.5" /> Hapus
                         </button>
@@ -465,14 +465,14 @@ export default function StatsPage() {
                           <button
                             type="button"
                             onClick={() => setEditingBudgetId(null)}
-                            className="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300 flex items-center gap-1"
+                            className="px-3 py-1.5 rounded-lg bg-indigo-50 text-xs text-slate-600 flex items-center gap-1"
                           >
                             <X className="w-3.5 h-3.5" /> Batal
                           </button>
                           <button
                             type="button"
                             onClick={() => saveBudget(cat.id)}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold flex items-center gap-1"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold flex items-center gap-1"
                           >
                             <Check className="w-3.5 h-3.5" /> Update
                           </button>
@@ -483,14 +483,14 @@ export default function StatsPage() {
 
                   {budget > 0 && (
                     <div className="space-y-1">
-                      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-indigo-50 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all ${barColor}`}
                           style={{ width: `${Math.min(ratio, 100)}%` }}
                         />
                       </div>
                       {isOver && (
-                        <p className="text-[10px] text-rose-400 font-medium num-tabular">
+                        <p className="text-[10px] text-rose-600 font-medium num-tabular">
                           Melebihi anggaran sebesar {formatRupiah(spent - budget, hideBalance)}
                         </p>
                       )}
