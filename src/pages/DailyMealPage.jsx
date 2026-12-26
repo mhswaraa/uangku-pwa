@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { db } from '../db/database';
 import { formatRupiah, getCurrentMonthPrefix } from '../utils/format';
+import { getHolidayInfo } from '../utils/holidays';
 
 function shiftMonth(monthStr, delta) {
   const [y, m] = monthStr.split('-').map(Number);
@@ -75,6 +76,11 @@ export default function DailyMealPage() {
     const list = [];
     for (let day = 1; day <= daysInMonth; day++) {
       const dateStr = `${selectedMonth}-${String(day).padStart(2, '0')}`;
+      const dayDate = new Date(`${dateStr}T00:00:00`);
+      const dayOfWeek = dayDate.getDay();
+      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      const holiday = getHolidayInfo(dateStr);
+      const isRedDate = isWeekend || Boolean(holiday);
       const rec = mapByDate[dateStr];
       const morning = Number(rec?.morning) || 0;
       const lunch = Number(rec?.lunch) || 0;
@@ -101,6 +107,11 @@ export default function DailyMealPage() {
         day,
         date: dateStr,
         dayName: getDayNameId(dateStr),
+        dayOfWeek,
+        isWeekend,
+        holiday,
+        isHoliday: Boolean(holiday),
+        isRedDate,
         morning,
         lunch,
         dinner,
@@ -182,6 +193,11 @@ export default function DailyMealPage() {
     setEditingDay({
       date: item.date,
       dayName: item.dayName,
+      dayOfWeek: item.dayOfWeek,
+      isWeekend: item.isWeekend,
+      holiday: item.holiday,
+      isHoliday: item.isHoliday,
+      isRedDate: item.isRedDate,
       morning: item.morning ? String(item.morning) : '',
       lunch: item.lunch ? String(item.lunch) : '',
       dinner: item.dinner ? String(item.dinner) : '',
@@ -335,19 +351,19 @@ export default function DailyMealPage() {
 
       {/* Grafik 1: Tren Pengeluaran Harian vs Garis Target */}
       <section className="glass-card rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-start justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-slate-900">Grafik Pengeluaran Harian</h3>
             <p className="text-xs text-slate-600">
               Target: {formatRupiah(Math.round(stats.targetPerDay), hideBalance)}/hari
             </p>
           </div>
-          <div className="flex items-center gap-2 text-[11px]">
+          <div className="flex items-center gap-2 text-[11px] shrink-0">
             <span className="flex items-center gap-1 text-emerald-700">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" /> Aman ({stats.safeDays})
+              <span className="w-2 h-2 rounded-full bg-emerald-500" /> Aman ({stats.safeDays})
             </span>
             <span className="flex items-center gap-1 text-rose-600">
-              <span className="w-2 h-2 rounded-full bg-rose-400" /> Over ({stats.overDays})
+              <span className="w-2 h-2 rounded-full bg-rose-500" /> Over ({stats.overDays})
             </span>
           </div>
         </div>
@@ -376,7 +392,9 @@ export default function DailyMealPage() {
                     key={d.date}
                     onClick={() => openEditDay(d)}
                     className="h-full w-full min-w-0 flex items-end justify-center group"
-                    title={`${d.day} ${formatMonthLabel(selectedMonth)}: ${formatRupiah(d.totalDaily)}`}
+                    title={`${d.day} ${formatMonthLabel(selectedMonth)}${
+                      d.holiday ? ` • ${d.holiday.name}` : d.isWeekend ? ' • Weekend' : ''
+                    }: ${formatRupiah(d.totalDaily)}`}
                   >
                     <div
                       className={`w-full rounded-t-md transition-all ${
@@ -384,7 +402,7 @@ export default function DailyMealPage() {
                           ? 'bg-indigo-100'
                           : d.isOver
                           ? 'bg-gradient-to-t from-rose-600 to-rose-400'
-                          : 'bg-gradient-to-t from-violet-600 to-indigo-600'
+                          : 'bg-gradient-to-t from-emerald-600 to-emerald-400'
                       }`}
                       style={{ height: `${Math.min(100, barPct)}%` }}
                     />
@@ -402,12 +420,28 @@ export default function DailyMealPage() {
             {dailyList.map((d) => (
               <span
                 key={d.date}
-                className="text-center text-[8px] sm:text-[9px] leading-none text-slate-600 num-tabular overflow-visible whitespace-nowrap"
+                title={
+                  d.holiday
+                    ? `${d.dayName} • ${d.holiday.name}`
+                    : d.isWeekend
+                    ? `${d.dayName} • Weekend`
+                    : d.dayName
+                }
+                className={`text-center text-[8px] sm:text-[9px] leading-none num-tabular overflow-visible whitespace-nowrap ${
+                  d.isRedDate
+                    ? 'text-rose-600 font-bold'
+                    : 'text-slate-600 font-medium'
+                }`}
               >
                 {d.day}
               </span>
             ))}
           </div>
+
+          <p className="mt-2.5 flex items-center gap-1.5 text-[10px] text-slate-600">
+            <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+            Merah = weekend atau tanggal merah.
+          </p>
         </div>
       </section>
 
@@ -536,8 +570,31 @@ export default function DailyMealPage() {
                     >
                       <span className="text-sm leading-none">{String(item.day).padStart(2, '0')}</span>
                     </div>
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">{item.dayName}</p>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p
+                          className={`text-sm font-bold ${
+                            item.isRedDate ? 'text-rose-600' : 'text-slate-900'
+                          }`}
+                        >
+                          {item.dayName}
+                        </p>
+                        {item.isHoliday && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-600 border border-rose-200">
+                            {item.holiday?.type === 'cuti bersama' ? 'Cuti Bersama' : 'Tanggal Merah'}
+                          </span>
+                        )}
+                        {!item.isHoliday && item.isWeekend && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-600 border border-rose-200">
+                            Weekend
+                          </span>
+                        )}
+                      </div>
+                      {item.holiday && (
+                        <p className="text-[11px] font-medium text-rose-600 truncate">
+                          {item.holiday.name}
+                        </p>
+                      )}
                       <p className="text-xs text-slate-600 num-tabular">
                         Sisa: {formatRupiah(item.remainingBudget, hideBalance)}
                       </p>
@@ -609,10 +666,26 @@ export default function DailyMealPage() {
           <div className="w-full max-w-md bg-white rounded-t-3xl border-t border-indigo-100 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 flex-wrap">
                   <Utensils className="w-4 h-4 text-violet-600" />
-                  {editingDay.dayName}, {editingDay.date.slice(8, 10)}
+                  <span className={editingDay.isRedDate ? 'text-rose-600' : 'text-slate-900'}>
+                    {editingDay.dayName}, {editingDay.date.slice(8, 10)}
+                  </span>
+                  {editingDay.isRedDate && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-600 border border-rose-200">
+                      {editingDay.holiday
+                        ? editingDay.holiday.type === 'cuti bersama'
+                          ? 'Cuti Bersama'
+                          : 'Tanggal Merah'
+                        : 'Weekend'}
+                    </span>
+                  )}
                 </h2>
+                {editingDay.holiday && (
+                  <p className="text-[11px] font-medium text-rose-600 mb-0.5">
+                    {editingDay.holiday.name}
+                  </p>
+                )}
                 <p className="text-xs text-slate-600">Isi pengeluaran makan & lainnya</p>
               </div>
               <button
