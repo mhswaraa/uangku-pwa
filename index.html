@@ -4,10 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#f5f4ff" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
     <title>UangKu</title>
-    <script type="module" crossorigin src="/uangku-pwa/assets/index-C-SapPwr.js"></script>
-    <link rel="stylesheet" crossorigin href="/uangku-pwa/assets/index-ToKsFXKv.css">
+    <script>
+      // Terapkan tema tersimpan lebih awal agar tidak berkedip saat memuat aplikasi
+      try {
+        if (localStorage.getItem('uangku-theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', '#0f0e1a');
+        }
+      } catch (e) {}
+    </script>
+    <script type="module" crossorigin src="/uangku-pwa/assets/index-BJ5FdlQt.js"></script>
+    <link rel="stylesheet" crossorigin href="/uangku-pwa/assets/index-Ba7-6-Gp.css">
   <link rel="manifest" href="/uangku-pwa/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/uangku-pwa/registerSW.js"></script></head>
   <body class="bg-[#f5f4ff] text-slate-800 antialiased select-none">
     <div id="root"></div>
