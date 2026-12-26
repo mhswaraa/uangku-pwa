@@ -3,22 +3,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight, Plus, Check, X, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
 import {
-  formatRupiah, getCurrentMonthPrefix, getIcon, CATEGORY_ICON_OPTIONS
+  formatRupiah, getCurrentMonthPrefix, getIcon, CATEGORY_ICON_OPTIONS,
+  shiftMonth, formatMonthLabel
 } from '../utils/format';
-
-function shiftMonth(monthStr, delta) {
-  const [y, m] = monthStr.split('-').map(Number);
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
-
-function formatMonthLabel(monthStr) {
-  const [y, m] = monthStr.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString('id-ID', {
-    month: 'long',
-    year: 'numeric',
-  });
-}
 
 export default function StatsPage() {
   const categories = useLiveQuery(() => db.categories.toArray()) || [];
@@ -27,8 +14,25 @@ export default function StatsPage() {
 
   const hideBalance = hideSetting?.value || false;
 
-  const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthPrefix());
+  const currentMonth = getCurrentMonthPrefix();
+  const [selectedMonth, setSelectedMonth] = useState(currentMonth);
+  const [periodMode, setPeriodMode] = useState('monthly'); // 'monthly' | 'yearly'
+  const [selectedYear, setSelectedYear] = useState(Number(currentMonth.slice(0, 4)));
   const [viewType, setViewType] = useState('expense');
+
+  const periodPrefix = periodMode === 'monthly' ? selectedMonth : String(selectedYear);
+
+  const changePeriodMode = (mode) => {
+    if (mode === periodMode) return;
+    if (mode === 'yearly') {
+      setSelectedYear(Number(selectedMonth.slice(0, 4)));
+      setEditingBudgetId(null);
+      setIsAddingBudget(false);
+    } else {
+      setSelectedMonth(`${selectedYear}-${selectedMonth.slice(5)}`);
+    }
+    setPeriodMode(mode);
+  };
 
   // State Edit Anggaran
   const [editingBudgetId, setEditingBudgetId] = useState(null);
@@ -45,15 +49,16 @@ export default function StatsPage() {
   const [addError, setAddError] = useState('');
 
   const { totalAmount, breakdown } = useMemo(() => {
-    const monthlyTx = transactions.filter(
-      (t) => t.type === viewType && t.date?.startsWith(selectedMonth)
+    const periodTx = transactions.filter(
+      (t) => t.type === viewType && t.date?.startsWith(periodPrefix)
     );
 
     const totalsByCat = {};
     let total = 0;
-    for (const tx of monthlyTx) {
-      totalsByCat[tx.categoryId] = (totalsByCat[tx.categoryId] || 0) + tx.amount;
-      total += tx.amount;
+    for (const tx of periodTx) {
+      const amount = Number(tx.amount) || 0;
+      totalsByCat[tx.categoryId] = (totalsByCat[tx.categoryId] || 0) + amount;
+      total += amount;
     }
 
     const relevantCats = categories.filter((c) => c.type === viewType);
@@ -63,11 +68,54 @@ export default function StatsPage() {
         const pct = total > 0 ? (spent / total) * 100 : 0;
         return { ...cat, spent, pct };
       })
-      .filter((item) => item.spent > 0 || (viewType === 'expense' && item.budget > 0))
+      .filter(
+        (item) =>
+          item.spent > 0 ||
+          (viewType === 'expense' && periodMode === 'monthly' && Number(item.budget) > 0)
+      )
       .sort((a, b) => b.spent - a.spent);
 
     return { totalAmount: total, breakdown: items };
-  }, [transactions, categories, selectedMonth, viewType]);
+  }, [transactions, categories, periodPrefix, periodMode, viewType]);
+
+  // Ringkasan pemasukan, pengeluaran, dan selisih untuk periode terpilih
+  const { periodIncome, periodExpense } = useMemo(() => {
+    let inc = 0;
+    let exp = 0;
+    for (const tx of transactions) {
+      if (!tx.date?.startsWith(periodPrefix)) continue;
+      const amount = Number(tx.amount) || 0;
+      if (tx.type === 'income') inc += amount;
+      else if (tx.type === 'expense') exp += amount;
+    }
+    return { periodIncome: inc, periodExpense: exp };
+  }, [transactions, periodPrefix]);
+
+  const periodNet = periodIncome - periodExpense;
+
+  // Rincian 12 bulan untuk laporan tahunan
+  const monthlyYearBreakdown = useMemo(() => {
+    if (periodMode !== 'yearly') return [];
+    return Array.from({ length: 12 }, (_, idx) => {
+      const monthNum = idx + 1;
+      const prefix = `${selectedYear}-${String(monthNum).padStart(2, '0')}`;
+      let total = 0;
+      for (const tx of transactions) {
+        if (tx.type === viewType && tx.date?.startsWith(prefix)) {
+          total += Number(tx.amount) || 0;
+        }
+      }
+      const label = new Date(selectedYear, idx, 1).toLocaleDateString('id-ID', {
+        month: 'short',
+      });
+      return { monthNum, prefix, label, total };
+    });
+  }, [transactions, selectedYear, viewType, periodMode]);
+
+  const maxMonthlyYear = monthlyYearBreakdown.reduce(
+    (max, m) => Math.max(max, m.total),
+    0
+  );
 
   const expenseCategories = useMemo(
     () => categories.filter((c) => c.type === 'expense'),
@@ -185,27 +233,65 @@ export default function StatsPage() {
 
   return (
     <div className="space-y-5 pb-4 animate-page">
-      {/* Header & Pemilih Bulan */}
-      <header className="flex items-center justify-between pt-2">
-        <h1 className="text-xl font-bold text-slate-900">Statistik</h1>
-        <div className="flex items-center gap-1 glass-card rounded-xl p-1">
+      {/* Header */}
+      <header className="pt-2">
+        <p className="text-[11px] uppercase tracking-wider text-violet-600 font-semibold">
+          Statistik
+        </p>
+        <h1 className="text-xl font-bold text-slate-900">Laporan Keuangan</h1>
+      </header>
+
+      {/* Mode Laporan & Pemilih Periode */}
+      <section className="glass-card rounded-2xl p-1.5 space-y-1.5">
+        <div className="grid grid-cols-2 gap-1">
           <button
-            onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
+            onClick={() => changePeriodMode('monthly')}
+            className={`py-2 rounded-xl text-xs font-bold transition ${
+              periodMode === 'monthly' ? 'bg-violet-600 text-white shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            Bulanan
+          </button>
+          <button
+            onClick={() => changePeriodMode('yearly')}
+            className={`py-2 rounded-xl text-xs font-bold transition ${
+              periodMode === 'yearly' ? 'bg-violet-600 text-white shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            Tahunan
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-1 rounded-xl bg-slate-50 border border-indigo-100 p-1">
+          <button
+            onClick={() =>
+              periodMode === 'monthly'
+                ? setSelectedMonth((m) => shiftMonth(m, -1))
+                : setSelectedYear((y) => y - 1)
+            }
             className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
+            aria-label={periodMode === 'monthly' ? 'Bulan sebelumnya' : 'Tahun sebelumnya'}
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-xs font-semibold text-slate-800 px-2 min-w-[105px] text-center">
-            {formatMonthLabel(selectedMonth)}
+          <span className="text-xs font-semibold text-slate-900 px-2 text-center num-tabular">
+            {periodMode === 'monthly'
+              ? formatMonthLabel(selectedMonth)
+              : `Tahun ${selectedYear}`}
           </span>
           <button
-            onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
+            onClick={() =>
+              periodMode === 'monthly'
+                ? setSelectedMonth((m) => shiftMonth(m, 1))
+                : setSelectedYear((y) => y + 1)
+            }
             className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
+            aria-label={periodMode === 'monthly' ? 'Bulan berikutnya' : 'Tahun berikutnya'}
           >
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
-      </header>
+      </section>
 
       {/* Switcher Pengeluaran / Pemasukan */}
       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl glass-card">
@@ -266,8 +352,9 @@ export default function StatsPage() {
         </div>
 
         {breakdown.length === 0 ? (
-          <p className="text-xs text-slate-600 mt-4">
-            Belum ada data {viewType === 'expense' ? 'pengeluaran' : 'pemasukan'} di bulan ini.
+          <p className="text-xs text-slate-600 mt-4 text-center">
+            Belum ada data {viewType === 'expense' ? 'pengeluaran' : 'pemasukan'} di{' '}
+            {periodMode === 'monthly' ? 'bulan ini' : `tahun ${selectedYear}`}.
           </p>
         ) : (
           <div className="w-full mt-5 space-y-3">
@@ -308,8 +395,91 @@ export default function StatsPage() {
         )}
       </section>
 
-      {/* Anggaran Bulanan */}
-      {viewType === 'expense' && (
+      {/* Ringkasan Periode */}
+      <section className="glass-card rounded-2xl p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-bold text-slate-900">
+            Ringkasan {periodMode === 'monthly' ? 'Bulanan' : 'Tahunan'}
+          </h2>
+          <span className="text-[10px] font-semibold text-violet-700 bg-violet-100 px-2 py-0.5 rounded-full">
+            {periodMode === 'monthly' ? formatMonthLabel(selectedMonth) : `Tahun ${selectedYear}`}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-slate-600 font-medium">Total Pemasukan</span>
+          <span className="font-bold text-emerald-700 num-tabular text-right">
+            {formatRupiah(periodIncome, hideBalance)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-indigo-50">
+          <span className="text-slate-600 font-medium">Total Pengeluaran</span>
+          <span className="font-bold text-rose-600 num-tabular text-right">
+            {formatRupiah(periodExpense, hideBalance)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-indigo-50">
+          <span className="text-slate-600 font-medium">Selisih (Pemasukan − Pengeluaran)</span>
+          <span
+            className={`font-bold num-tabular text-right ${
+              periodNet >= 0 ? 'text-violet-700' : 'text-rose-600'
+            }`}
+          >
+            {formatRupiah(periodNet, hideBalance)}
+          </span>
+        </div>
+      </section>
+
+      {/* Rincian per Bulan (khusus laporan tahunan) */}
+      {periodMode === 'yearly' && (
+        <section className="glass-card rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900">
+              Rincian {viewType === 'expense' ? 'Pengeluaran' : 'Pemasukan'} per Bulan
+            </h2>
+            <span className="text-[10px] font-semibold text-violet-700 bg-violet-100 px-2 py-0.5 rounded-full">
+              {selectedYear}
+            </span>
+          </div>
+          <div className="space-y-2.5">
+            {monthlyYearBreakdown.map((m) => {
+              const pct = maxMonthlyYear > 0 ? (m.total / maxMonthlyYear) * 100 : 0;
+              return (
+                <div
+                  key={m.prefix}
+                  className="grid grid-cols-[36px_1fr_auto] items-center gap-2"
+                >
+                  <span
+                    className={`text-[11px] font-semibold capitalize ${
+                      m.total > 0 ? 'text-slate-800' : 'text-slate-600'
+                    }`}
+                  >
+                    {m.label}
+                  </span>
+                  <div className="h-1.5 rounded-full bg-indigo-50 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        viewType === 'expense' ? 'bg-rose-600' : 'bg-emerald-700'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`text-[11px] font-bold num-tabular text-right min-w-[68px] ${
+                      m.total > 0 ? 'text-slate-900' : 'text-slate-600'
+                    }`}
+                  >
+                    {m.total > 0 ? formatRupiah(m.total, hideBalance) : '-'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Anggaran Bulanan (hanya mode bulanan) */}
+      {periodMode === 'monthly' && viewType === 'expense' && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-800">Anggaran Bulanan</h2>

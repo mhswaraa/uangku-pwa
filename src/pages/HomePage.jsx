@@ -2,10 +2,13 @@ import { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Eye, EyeOff, Settings, ArrowDownLeft, ArrowUpRight,
-  ArrowLeftRight, Plus, Target, Handshake, Sparkles, PieChart, AlertTriangle, Wallet
+  ArrowLeftRight, Plus, Target, Handshake, Sparkles, PieChart, AlertTriangle, Wallet,
+  ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { db } from '../db/database';
-import { formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon } from '../utils/format';
+import {
+  formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon, shiftMonth, formatMonthLabel
+} from '../utils/format';
 import AtmCard from '../components/AtmCard';
 import WalletModal from '../components/WalletModal';
 
@@ -47,6 +50,7 @@ export default function HomePage({
   };
 
   const currentMonth = getCurrentMonthPrefix();
+  const [selectedMonth, setSelectedMonth] = useState(currentMonth);
 
   const { totalCash, totalPayable, totalReceivable, netWorth, monthlyIncome, monthlyExpense, savingRate } =
     useMemo(() => {
@@ -61,11 +65,11 @@ export default function HomePage({
         }
       }
       const inc = transactions
-        .filter((t) => t.type === 'income' && t.date?.startsWith(currentMonth))
-        .reduce((s, t) => s + t.amount, 0);
+        .filter((t) => t.type === 'income' && t.date?.startsWith(selectedMonth))
+        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
       const exp = transactions
-        .filter((t) => t.type === 'expense' && t.date?.startsWith(currentMonth))
-        .reduce((s, t) => s + t.amount, 0);
+        .filter((t) => t.type === 'expense' && t.date?.startsWith(selectedMonth))
+        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
       const rate = inc > 0 ? Math.round(((inc - exp) / inc) * 100) : 0;
 
@@ -78,12 +82,12 @@ export default function HomePage({
         monthlyExpense: exp,
         savingRate: rate,
       };
-    }, [wallets, debts, transactions, currentMonth]);
+    }, [wallets, debts, transactions, selectedMonth]);
 
   const budgetSummary = useMemo(() => {
     const spentByCat = {};
     for (const tx of transactions) {
-      if (tx.type === 'expense' && tx.date?.startsWith(currentMonth) && tx.categoryId) {
+      if (tx.type === 'expense' && tx.date?.startsWith(selectedMonth) && tx.categoryId) {
         spentByCat[tx.categoryId] = (spentByCat[tx.categoryId] || 0) + (Number(tx.amount) || 0);
       }
     }
@@ -107,7 +111,7 @@ export default function HomePage({
 
     const pct = totalBudget > 0 ? Math.min(100, (totalSpent / totalBudget) * 100) : 0;
     return { totalBudget, totalSpent, overCount, budgetedCount, pct };
-  }, [categories, transactions, currentMonth]);
+  }, [categories, transactions, selectedMonth]);
 
   const activeGoalsCount = goals.filter((g) => g.savedAmount < g.targetAmount).length;
   const recentTx = transactions.slice(0, 5);
@@ -222,31 +226,73 @@ export default function HomePage({
         </div>
       </section>
 
-      {/* Ringkasan Pemasukan & Pengeluaran */}
-      <section className="grid grid-cols-2 gap-3">
-        <div className="glass-card rounded-2xl p-3.5 flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <ArrowDownLeft className="w-4 h-4" />
+      {/* Ringkasan Pemasukan & Pengeluaran (per bulan) */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="text-sm font-bold text-slate-900 shrink-0">Ringkasan Bulanan</h3>
+            {selectedMonth !== currentMonth && (
+              <button
+                onClick={() => setSelectedMonth(currentMonth)}
+                className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 shrink-0"
+              >
+                Bulan ini
+              </button>
+            )}
           </div>
-          <div className="min-w-0">
-            <p className="text-[10px] text-slate-600 font-medium">Pemasukan</p>
-            <p className="text-xs font-bold text-slate-900 truncate num-tabular">
-              {formatRupiah(monthlyIncome, hideBalance)}
-            </p>
+          <div className="flex items-center gap-0.5 glass-card rounded-xl p-1 shrink-0">
+            <button
+              onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
+              className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
+              aria-label="Bulan sebelumnya"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-[11px] font-semibold text-slate-900 px-1 min-w-[96px] text-center num-tabular">
+              {formatMonthLabel(selectedMonth)}
+            </span>
+            <button
+              onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
+              className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
+              aria-label="Bulan berikutnya"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
-        <div className="glass-card rounded-2xl p-3.5 flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
-            <ArrowUpRight className="w-4 h-4" />
+        <div className="grid grid-cols-2 gap-3">
+          <div className="glass-card rounded-2xl p-3.5 flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <ArrowDownLeft className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] text-slate-600 font-medium">Pemasukan</p>
+              <p className="text-xs font-bold text-slate-900 truncate num-tabular">
+                {formatRupiah(monthlyIncome, hideBalance)}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-[10px] text-slate-600 font-medium">Pengeluaran</p>
-            <p className="text-xs font-bold text-slate-900 truncate num-tabular">
-              {formatRupiah(monthlyExpense, hideBalance)}
-            </p>
+
+          <div className="glass-card rounded-2xl p-3.5 flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+              <ArrowUpRight className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] text-slate-600 font-medium">Pengeluaran</p>
+              <p className="text-xs font-bold text-slate-900 truncate num-tabular">
+                {formatRupiah(monthlyExpense, hideBalance)}
+              </p>
+            </div>
           </div>
         </div>
+
+        <button
+          onClick={onGoStats}
+          className="w-full py-2 rounded-xl bg-white border border-indigo-100 text-[11px] font-semibold text-violet-700 shadow-sm flex items-center justify-center gap-1.5 active:scale-[0.99] transition"
+        >
+          <PieChart className="w-3.5 h-3.5" /> Lihat Laporan Bulanan & Tahunan
+        </button>
       </section>
 
       {/* Aksi Cepat (Quick Actions) */}
@@ -330,6 +376,9 @@ export default function HomePage({
               </span>
             )}
           </div>
+          <p className="text-[11px] text-slate-600 font-medium -mt-1">
+            Anggaran bulan {formatMonthLabel(selectedMonth)}
+          </p>
 
           {budgetSummary.totalBudget > 0 ? (
             <>
