@@ -1,17 +1,22 @@
 import { useState, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  ChevronLeft, ChevronRight, Utensils, Coffee, Sun, Moon,
-  Package, Pencil, Check, X, TrendingDown, TrendingUp, Flame, ShieldCheck
+  ChevronLeft, ChevronRight, Coffee, Sun, Moon,
+  Package, Pencil, Check, X, TrendingDown, TrendingUp, Flame, ShieldCheck, Link2
 } from 'lucide-react';
 import { db } from '../db/database';
 import { formatRupiah, getCurrentMonthPrefix } from '../utils/format';
 import { getHolidayInfo } from '../utils/holidays';
+import MealDayModal from '../components/MealDayModal';
 
 function shiftMonth(monthStr, delta) {
   const [y, m] = monthStr.split('-').map(Number);
   const d = new Date(y, m - 1 + delta, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatNum(v) {
+  return v ? Number(v).toLocaleString('id-ID') : '';
 }
 
 function formatMonthLabel(monthStr) {
@@ -32,14 +37,11 @@ function getDayNameId(dateStr) {
   return d.toLocaleDateString('id-ID', { weekday: 'long' });
 }
 
-const QUICK_ADD = [5000, 10000, 15000, 20000];
-
 export default function DailyMealPage() {
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthPrefix());
   const [isEditingBudget, setIsEditingBudget] = useState(false);
   const [budgetInput, setBudgetInput] = useState('');
-  const [editingDay, setEditingDay] = useState(null); // { date, morning, lunch, dinner, other, note }
-  const [activeField, setActiveField] = useState('morning');
+  const [editingDate, setEditingDate] = useState(null);
   const [showAllDays, setShowAllDays] = useState(true);
 
   const hideSetting = useLiveQuery(() => db.settings.get('hideBalance'));
@@ -56,6 +58,10 @@ export default function DailyMealPage() {
 
   const monthlyBudget = budgetRow?.amount ?? 900000;
   const daysInMonth = getDaysInMonth(selectedMonth);
+  const mealMap = useMemo(
+    () => Object.fromEntries(mealRows.map((r) => [r.date, r])),
+    [mealRows]
+  );
 
   // Bangun daftar tanggal 01 s/d akhir bulan + hitung semua metrik Excel
   const { dailyList, stats } = useMemo(() => {
@@ -122,6 +128,8 @@ export default function DailyMealPage() {
         note: rec?.note || '',
         hasData,
         isOver: totalDaily > targetPerDay,
+        syncEnabled: Boolean(rec?.syncEnabled),
+        transactionId: rec?.transactionId || null,
       });
     }
 
@@ -190,43 +198,12 @@ export default function DailyMealPage() {
   };
 
   const openEditDay = (item) => {
-    setEditingDay({
-      date: item.date,
-      dayName: item.dayName,
-      dayOfWeek: item.dayOfWeek,
-      isWeekend: item.isWeekend,
-      holiday: item.holiday,
-      isHoliday: item.isHoliday,
-      isRedDate: item.isRedDate,
-      morning: item.morning ? String(item.morning) : '',
-      lunch: item.lunch ? String(item.lunch) : '',
-      dinner: item.dinner ? String(item.dinner) : '',
-      other: item.other ? String(item.other) : '',
-      note: item.note || '',
-    });
-    setActiveField('morning');
+    setEditingDate(item.date);
   };
 
-  const handleSaveDay = async (e) => {
-    e.preventDefault();
-    if (!editingDay) return;
-    await db.dailyMeals.put({
-      date: editingDay.date,
-      month: selectedMonth,
-      morning: Number(editingDay.morning) || 0,
-      lunch: Number(editingDay.lunch) || 0,
-      dinner: Number(editingDay.dinner) || 0,
-      other: Number(editingDay.other) || 0,
-      note: editingDay.note.trim(),
-    });
-    setEditingDay(null);
-  };
-
-  const addQuickToField = (amount) => {
-    if (!editingDay) return;
-    const current = Number(editingDay[activeField]) || 0;
-    setEditingDay({ ...editingDay, [activeField]: String(current + amount) });
-  };
+  const editingItem = editingDate
+    ? dailyList.find((d) => d.date === editingDate) || null
+    : null;
 
   // Data untuk grafik batang harian (hanya tampilkan hingga tanggal terakhir yg terisi atau minimal 10 hari)
   const chartMax = Math.max(stats.targetPerDay * 1.35, stats.maxDay * 1.15, 35000);
@@ -242,8 +219,6 @@ export default function DailyMealPage() {
       : stats.status === 'WASPADA'
       ? 'bg-amber-400/30 text-white border-amber-200/50'
       : 'bg-rose-400/30 text-white border-rose-200/50';
-
-  const formatNum = (v) => (v ? Number(v).toLocaleString('id-ID') : '');
 
   return (
     <div className="space-y-5 pb-6 animate-page">
@@ -589,6 +564,11 @@ export default function DailyMealPage() {
                             Weekend
                           </span>
                         )}
+                        {item.syncEnabled && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-0.5">
+                            <Link2 className="w-3 h-3" /> Tersinkron
+                          </span>
+                        )}
                       </div>
                       {item.holiday && (
                         <p className="text-[11px] font-medium text-rose-600 truncate">
@@ -660,116 +640,22 @@ export default function DailyMealPage() {
         </div>
       </section>
 
-      {/* Modal Input Cepat Pagi / Siang / Malam / Lain-lain */}
-      {editingDay && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end justify-center">
-          <div className="w-full max-w-md bg-white rounded-t-3xl border-t border-indigo-100 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 flex-wrap">
-                  <Utensils className="w-4 h-4 text-violet-600" />
-                  <span className={editingDay.isRedDate ? 'text-rose-600' : 'text-slate-900'}>
-                    {editingDay.dayName}, {editingDay.date.slice(8, 10)}
-                  </span>
-                  {editingDay.isRedDate && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-600 border border-rose-200">
-                      {editingDay.holiday
-                        ? editingDay.holiday.type === 'cuti bersama'
-                          ? 'Cuti Bersama'
-                          : 'Tanggal Merah'
-                        : 'Weekend'}
-                    </span>
-                  )}
-                </h2>
-                {editingDay.holiday && (
-                  <p className="text-[11px] font-medium text-rose-600 mb-0.5">
-                    {editingDay.holiday.name}
-                  </p>
-                )}
-                <p className="text-xs text-slate-600">Isi pengeluaran makan & lainnya</p>
-              </div>
-              <button
-                onClick={() => setEditingDay(null)}
-                className="p-2 rounded-xl bg-indigo-50 text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveDay} className="space-y-3.5">
-              {/* 4 Input Slot */}
-              <div className="grid grid-cols-2 gap-2.5">
-                {[
-                  { key: 'morning', label: 'Makan Pagi', color: 'focus:border-amber-400' },
-                  { key: 'lunch', label: 'Makan Siang', color: 'focus:border-violet-500' },
-                  { key: 'dinner', label: 'Makan Malam', color: 'focus:border-violet-400' },
-                  { key: 'other', label: 'Lain-lain', color: 'focus:border-pink-400' },
-                ].map((f) => (
-                  <div key={f.key}>
-                    <label className="text-xs font-medium text-slate-600 block mb-1">
-                      {f.label}
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="0"
-                      value={formatNum(editingDay[f.key])}
-                      onFocus={() => setActiveField(f.key)}
-                      onChange={(e) =>
-                        setEditingDay({
-                          ...editingDay,
-                          [f.key]: e.target.value.replace(/\D/g, ''),
-                        })
-                      }
-                      className={`w-full rounded-xl bg-slate-50 border px-3 py-2.5 text-sm font-bold text-slate-900 num-tabular focus:outline-none ${
-                        activeField === f.key ? 'border-violet-500' : 'border-indigo-100'
-                      } ${f.color}`}
-                    />
-                  </div>
-                ))}
-              </div>
-
-              {/* Tombol Tambah Cepat ke Kolom Aktif */}
-              <div>
-                <p className="text-[11px] text-slate-600 mb-1.5">
-                  Tambah cepat ke kolom aktif:
-                </p>
-                <div className="grid grid-cols-4 gap-2">
-                  {QUICK_ADD.map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => addQuickToField(amt)}
-                      className="py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-xs font-bold text-violet-600 active:scale-95 transition"
-                    >
-                      +{amt / 1000}rb
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-slate-600 block mb-1">
-                  Catatan (Opsional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Contoh: Nasi padang + es teh"
-                  value={editingDay.note}
-                  onChange={(e) => setEditingDay({ ...editingDay, note: e.target.value })}
-                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-500"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-bold text-sm shadow-lg"
-              >
-                Simpan Catatan Hari Ini
-              </button>
-            </form>
-          </div>
-        </div>
+      {/* Modal Input Cepat Pagi / Siang / Malam / Lain-lain + Sinkronisasi */}
+      {editingDate && (
+        <MealDayModal
+          date={editingDate}
+          initialMeal={mealMap[editingDate] || null}
+          dayInfo={
+            editingItem
+              ? {
+                  dayName: editingItem.dayName,
+                  isRedDate: editingItem.isRedDate,
+                  holiday: editingItem.holiday,
+                }
+              : {}
+          }
+          onClose={() => setEditingDate(null)}
+        />
       )}
     </div>
   );

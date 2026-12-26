@@ -3,14 +3,24 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Handshake, Target, CalendarClock, Plus, Trash2, CheckCircle2,
   X, ArrowUpRight, ArrowDownLeft, Sparkles, Clock, PieChart,
-  ChevronLeft, ChevronRight, Pencil, AlertTriangle
+  ChevronLeft, ChevronRight, Pencil, AlertTriangle, History, Copy,
 } from 'lucide-react';
 import {
-  db, addDebt, payDebtInstallment, addGoal, topupGoal, addTransaction
+  db, addDebt, updateDebt, deleteDebt, payDebtInstallment,
+  addGoal, updateGoal, deleteGoal, topupGoal, addTransaction,
+  setCategoryBudget, copyCategoryBudgets, deleteCategoryWithBudgets,
 } from '../db/database';
 import {
-  formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon, CATEGORY_ICON_OPTIONS
+  formatRupiah, formatDateShort, getIcon, CATEGORY_ICON_OPTIONS,
 } from '../utils/format';
+import {
+  getTodayStr, getCurrentPeriodKey, shiftMonthKey, getPeriodRange, normalizeStartDay,
+  formatPeriodPickerLabel, formatPeriodRangeLabel,
+} from '../utils/period';
+import {
+  normalizeRecurring, isRecurringPaid, getRecurringPeriodKey, getRecurringScheduleLabel,
+  getRecurringNextDue, formatDaysUntil, WEEKDAY_NAMES, MONTH_NAMES,
+} from '../utils/analytics';
 
 const GOAL_COLORS = ['#06b6d4', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#3b82f6'];
 const BUDGET_COLORS = ['#f43f5e', '#f59e0b', '#06b6d4', '#8b5cf6', '#10b981', '#ec4899'];
@@ -20,25 +30,10 @@ const BUDGET_QUICK_AMOUNTS = [
   { label: '+500rb', value: 500000 },
   { label: '+1jt', value: 1000000 },
 ];
-
-function getTodayStr() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-}
-
-function shiftMonth(monthStr, delta) {
-  const [y, m] = monthStr.split('-').map(Number);
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
-
-function formatMonthLabel(monthStr) {
-  const [y, m] = monthStr.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString('id-ID', {
-    month: 'short',
-    year: 'numeric',
-  });
-}
+const WEEKDAY_OPTIONS = [1, 2, 3, 4, 5, 6, 0].map((v) => ({
+  value: v,
+  label: WEEKDAY_NAMES[v],
+}));
 
 export default function PlanPage({ initialTab = 'budget' }) {
   const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
@@ -46,21 +41,44 @@ export default function PlanPage({ initialTab = 'budget' }) {
   const transactions = useLiveQuery(() => db.transactions.toArray()) || [];
   const debts = useLiveQuery(() => db.debts.orderBy('createdAt').reverse().toArray()) || [];
   const goals = useLiveQuery(() => db.goals.orderBy('createdAt').reverse().toArray()) || [];
-  const recurring = useLiveQuery(() => db.recurring.orderBy('dueDay').toArray()) || [];
+  const recurring = useLiveQuery(() => db.recurring.toArray()) || [];
+  const debtPayments = useLiveQuery(() => db.debtPayments.toArray()) || [];
+  const goalTopups = useLiveQuery(() => db.goalTopups.toArray()) || [];
   const hideSetting = useLiveQuery(() => db.settings.get('hideBalance'));
+  const paydaySetting = useLiveQuery(() => db.settings.get('paydayDay'));
 
   const hideBalance = hideSetting?.value || false;
-  const currentMonth = getCurrentMonthPrefix();
   const todayStr = getTodayStr();
+  const startDay = normalizeStartDay(paydaySetting?.value ?? 1);
+  const currentPeriod = getCurrentPeriodKey(startDay);
 
   const [subTab, setSubTab] = useState(initialTab);
-  const [budgetMonth, setBudgetMonth] = useState(currentMonth);
+  const [budgetPeriod, setBudgetPeriod] = useState(() => getCurrentPeriodKey(1));
   const [budgetFilter, setBudgetFilter] = useState('all');
+  const [budgetNotice, setBudgetNotice] = useState('');
   const [debtFilter, setDebtFilter] = useState('active');
+  const [expandedDebtHistory, setExpandedDebtHistory] = useState(null);
+  const [expandedGoalHistory, setExpandedGoalHistory] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null); // { kind, id }
 
   useEffect(() => {
     if (initialTab) setSubTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    setBudgetPeriod(getCurrentPeriodKey(startDay));
+  }, [startDay]);
+
+  const budgetRows = useLiveQuery(
+    () => db.categoryBudgets.where('month').equals(budgetPeriod).toArray(),
+    [budgetPeriod]
+  ) || [];
+
+  const budgetMap = useMemo(() => {
+    const map = {};
+    for (const row of budgetRows) map[Number(row.categoryId)] = Number(row.amount) || 0;
+    return map;
+  }, [budgetRows]);
 
   // Modal state
   const [modalMode, setModalMode] = useState(null);
@@ -84,15 +102,21 @@ export default function PlanPage({ initialTab = 'budget' }) {
     icon: 'ShoppingBag',
   });
   const [debtForm, setDebtForm] = useState({
-    type: 'payable', person: '', amount: '', dueDate: '', note: '', syncWallet: true, walletId: ''
+    type: 'payable', person: '', amount: '', dueDate: '', note: '', syncWallet: true, walletId: '',
   });
-  const [payForm, setPayForm] = useState({ amount: '', syncWallet: true, walletId: '' });
+  const [payForm, setPayForm] = useState({
+    amount: '', syncWallet: true, walletId: '', date: '', note: '',
+  });
   const [goalForm, setGoalForm] = useState({
-    name: '', targetAmount: '', savedAmount: '', deadline: '', color: '#06b6d4'
+    name: '', targetAmount: '', savedAmount: '', deadline: '', color: '#06b6d4',
   });
-  const [topupForm, setTopupForm] = useState({ amount: '', syncWallet: true, walletId: '' });
+  const [topupForm, setTopupForm] = useState({
+    amount: '', syncWallet: true, walletId: '', date: '', note: '',
+  });
   const [recForm, setRecForm] = useState({
-    name: '', type: 'expense', amount: '', dueDay: '1', walletId: '', categoryId: ''
+    name: '', type: 'expense', amount: '', cycle: 'monthly',
+    dueDay: '1', dueMonth: '1', dueWeekday: '1',
+    walletId: '', categoryId: '',
   });
 
   const defaultWalletId = wallets[0]?.id ? String(wallets[0].id) : '';
@@ -102,44 +126,69 @@ export default function PlanPage({ initialTab = 'budget' }) {
   );
   const defaultExpCatId = expenseCategories[0]?.id ? String(expenseCategories[0].id) : '';
 
+  const walletMap = useMemo(
+    () => Object.fromEntries(wallets.map((w) => [w.id, w])),
+    [wallets]
+  );
+
+  const debtPaymentsByDebt = useMemo(() => {
+    const map = {};
+    for (const p of debtPayments) {
+      if (!map[p.debtId]) map[p.debtId] = [];
+      map[p.debtId].push(p);
+    }
+    for (const key of Object.keys(map)) {
+      map[key].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    }
+    return map;
+  }, [debtPayments]);
+
+  const goalTopupsByGoal = useMemo(() => {
+    const map = {};
+    for (const p of goalTopups) {
+      if (!map[p.goalId]) map[p.goalId] = [];
+      map[p.goalId].push(p);
+    }
+    for (const key of Object.keys(map)) {
+      map[key].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    }
+    return map;
+  }, [goalTopups]);
+
+  const budgetRange = useMemo(
+    () => getPeriodRange(budgetPeriod, startDay),
+    [budgetPeriod, startDay]
+  );
+
   const {
     totalAllocated,
     totalBudgetedSpent,
-    totalMonthIncome,
+    totalPeriodIncome,
     unallocatedIncome,
     budgetItems,
     filteredBudgetItems,
     overBudgetCount,
   } = useMemo(() => {
     const spentByCat = {};
-    let monthInc = 0;
+    let periodInc = 0;
 
     for (const tx of transactions) {
-      if (!tx.date?.startsWith(budgetMonth)) continue;
+      if (!tx.date) continue;
+      if (tx.date < budgetRange.start || tx.date > budgetRange.end) continue;
       if (tx.type === 'expense' && tx.categoryId) {
         spentByCat[tx.categoryId] = (spentByCat[tx.categoryId] || 0) + (Number(tx.amount) || 0);
       } else if (tx.type === 'income') {
-        monthInc += Number(tx.amount) || 0;
+        periodInc += Number(tx.amount) || 0;
       }
     }
 
-    let allocated = 0;
-    let budgetedSpent = 0;
-    let overCount = 0;
-
     const items = expenseCategories
       .map((cat) => {
-        const budget = Number(cat.budget) || 0;
+        const budget = budgetMap[cat.id] || 0;
         const spent = spentByCat[cat.id] || 0;
         const ratio = budget > 0 ? (spent / budget) * 100 : 0;
         const isOver = budget > 0 && spent > budget;
         const isWarn = budget > 0 && ratio >= 80 && !isOver;
-
-        if (budget > 0) {
-          allocated += budget;
-          budgetedSpent += spent;
-        }
-        if (isOver) overCount += 1;
 
         return {
           ...cat,
@@ -157,6 +206,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
         return b.ratio - a.ratio || b.budget - a.budget;
       });
 
+    const allocated = items.reduce((sum, item) => sum + (item.budget > 0 ? item.budget : 0), 0);
+    const budgetedSpent = items.reduce((sum, item) => sum + (item.budget > 0 ? item.spent : 0), 0);
+    const overCount = items.filter((item) => item.isOver).length;
+
     const filtered = items.filter((item) => {
       if (budgetFilter === 'active') return item.budget > 0;
       if (budgetFilter === 'warn') return item.isOver || item.isWarn;
@@ -166,13 +219,13 @@ export default function PlanPage({ initialTab = 'budget' }) {
     return {
       totalAllocated: allocated,
       totalBudgetedSpent: budgetedSpent,
-      totalMonthIncome: monthInc,
-      unallocatedIncome: monthInc - allocated,
+      totalPeriodIncome: periodInc,
+      unallocatedIncome: periodInc - allocated,
       budgetItems: items,
       filteredBudgetItems: filtered,
       overBudgetCount: overCount,
     };
-  }, [expenseCategories, transactions, budgetMonth, budgetFilter]);
+  }, [expenseCategories, transactions, budgetRange, budgetFilter, budgetMap]);
 
   const { totalPayable, totalReceivable, filteredDebts } = useMemo(() => {
     let payable = 0;
@@ -200,13 +253,23 @@ export default function PlanPage({ initialTab = 'budget' }) {
     );
   }, [goals]);
 
+  const sortedRecurring = useMemo(
+    () =>
+      [...recurring].sort((a, b) => {
+        const da = Number(normalizeRecurring(a).dueDay) || 0;
+        const db_ = Number(normalizeRecurring(b).dueDay) || 0;
+        return da - db_ || String(a.name || '').localeCompare(String(b.name || ''));
+      }),
+    [recurring]
+  );
+
   const closeModal = () => {
     setModalMode(null);
     setSelectedItem(null);
     setError('');
   };
 
-  // --- HANDLERS ALOKASI BUDGET ---
+  // --- HANDLERS ALOKASI BUDGET (PER PERIODE) ---
   const openEditBudget = (cat) => {
     setSelectedItem(cat);
     setBudgetForm({
@@ -221,7 +284,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
   };
 
   const openAddBudgetModal = () => {
-    const unbudgeted = expenseCategories.find((c) => !(Number(c.budget) > 0));
+    const unbudgeted = expenseCategories.find((c) => !(budgetMap[c.id] > 0));
     setNewBudgetCatForm({
       mode: 'new',
       categoryId: unbudgeted ? String(unbudgeted.id) : defaultExpCatId,
@@ -244,16 +307,16 @@ export default function PlanPage({ initialTab = 'budget' }) {
     const numeric = Number(budgetForm.amount) || 0;
     await db.categories.update(selectedItem.id, {
       name: trimmedName,
-      budget: numeric,
       color: budgetForm.color || selectedItem.color || '#f43f5e',
       icon: budgetForm.icon || selectedItem.icon || 'ShoppingBag',
     });
+    await setCategoryBudget(budgetPeriod, selectedItem.id, numeric);
     closeModal();
   };
 
   const handleResetBudget = async () => {
     if (!selectedItem) return;
-    await db.categories.update(selectedItem.id, { budget: 0 });
+    await setCategoryBudget(budgetPeriod, selectedItem.id, 0);
     closeModal();
   };
 
@@ -264,10 +327,12 @@ export default function PlanPage({ initialTab = 'budget' }) {
       .equals(selectedItem.id)
       .count();
     if (usedCount > 0) {
-      setError(`Tidak bisa dihapus permanen karena masih dipakai di ${usedCount} transaksi. Gunakan "Reset Batas" jika hanya ingin menghapus alokasinya.`);
+      setError(
+        `Tidak bisa dihapus permanen karena masih dipakai di ${usedCount} transaksi. Gunakan "Reset Batas" jika hanya ingin menghapus alokasi periode ini.`
+      );
       return;
     }
-    await db.categories.delete(selectedItem.id);
+    await deleteCategoryWithBudgets(selectedItem.id);
     closeModal();
   };
 
@@ -284,37 +349,70 @@ export default function PlanPage({ initialTab = 'budget' }) {
         setError('Masukkan nominal alokasi lebih dari 0.');
         return;
       }
-      await db.categories.update(Number(newBudgetCatForm.categoryId), { budget: numeric });
+      await setCategoryBudget(budgetPeriod, Number(newBudgetCatForm.categoryId), numeric);
     } else {
       if (!newBudgetCatForm.name.trim()) {
         setError('Nama anggaran wajib diisi.');
         return;
       }
-      await db.categories.add({
+      const newId = await db.categories.add({
         name: newBudgetCatForm.name.trim(),
         type: 'expense',
         color: newBudgetCatForm.color || '#f43f5e',
         icon: newBudgetCatForm.icon || 'ShoppingBag',
-        budget: numeric,
+        budget: 0,
       });
+      if (numeric > 0) await setCategoryBudget(budgetPeriod, newId, numeric);
     }
     closeModal();
+  };
+
+  const handleCopyPreviousBudgets = async () => {
+    const prevPeriod = shiftMonthKey(budgetPeriod, -1);
+    const count = await copyCategoryBudgets(prevPeriod, budgetPeriod);
+    setBudgetNotice(
+      count > 0
+        ? `Berhasil menyalin ${count} alokasi dari periode sebelumnya.`
+        : 'Tidak ada alokasi di periode sebelumnya untuk disalin.'
+    );
+    setTimeout(() => setBudgetNotice(''), 3500);
   };
 
   // --- HANDLERS HUTANG ---
   const openAddDebt = () => {
     setDebtForm({
       type: 'payable', person: '', amount: '', dueDate: '', note: '',
-      syncWallet: true, walletId: defaultWalletId
+      syncWallet: true, walletId: defaultWalletId,
     });
     setError('');
     setModalMode('addDebt');
   };
 
+  const openEditDebt = (debt) => {
+    setSelectedItem(debt);
+    setDebtForm({
+      type: debt.type || 'payable',
+      person: debt.person || '',
+      amount: String(debt.amount || ''),
+      dueDate: debt.dueDate || '',
+      note: debt.note || '',
+      syncWallet: false,
+      walletId: defaultWalletId,
+    });
+    setError('');
+    setModalMode('editDebt');
+  };
+
   const openPayDebt = (debt) => {
     const rem = Math.max(0, debt.amount - (debt.paidAmount || 0));
     setSelectedItem(debt);
-    setPayForm({ amount: String(rem), syncWallet: true, walletId: defaultWalletId });
+    setPayForm({
+      amount: String(rem),
+      syncWallet: true,
+      walletId: defaultWalletId,
+      date: todayStr,
+      note: '',
+    });
     setError('');
     setModalMode('payDebt');
   };
@@ -322,11 +420,21 @@ export default function PlanPage({ initialTab = 'budget' }) {
   const handleSaveDebt = async (e) => {
     e.preventDefault();
     try {
-      await addDebt({
-        ...debtForm,
-        amount: Number(debtForm.amount),
-        walletId: debtForm.walletId || defaultWalletId,
-      });
+      if (modalMode === 'editDebt' && selectedItem) {
+        await updateDebt(selectedItem.id, {
+          type: debtForm.type,
+          person: debtForm.person,
+          amount: Number(debtForm.amount),
+          dueDate: debtForm.dueDate,
+          note: debtForm.note,
+        });
+      } else {
+        await addDebt({
+          ...debtForm,
+          amount: Number(debtForm.amount),
+          walletId: debtForm.walletId || defaultWalletId,
+        });
+      }
       closeModal();
     } catch (err) {
       setError(err.message);
@@ -341,11 +449,19 @@ export default function PlanPage({ initialTab = 'budget' }) {
         amount: Number(payForm.amount),
         syncWallet: payForm.syncWallet,
         walletId: payForm.walletId || defaultWalletId,
+        date: payForm.date || todayStr,
+        note: payForm.note,
       });
       closeModal();
     } catch (err) {
       setError(err.message);
     }
+  };
+
+  const handleDeleteDebt = async (id) => {
+    await deleteDebt(id);
+    if (expandedDebtHistory === id) setExpandedDebtHistory(null);
+    setConfirmDelete(null);
   };
 
   // --- HANDLERS TARGET TABUNGAN ---
@@ -355,9 +471,28 @@ export default function PlanPage({ initialTab = 'budget' }) {
     setModalMode('addGoal');
   };
 
+  const openEditGoal = (goal) => {
+    setSelectedItem(goal);
+    setGoalForm({
+      name: goal.name || '',
+      targetAmount: String(goal.targetAmount || ''),
+      savedAmount: String(goal.savedAmount || ''),
+      deadline: goal.deadline || '',
+      color: goal.color || '#06b6d4',
+    });
+    setError('');
+    setModalMode('editGoal');
+  };
+
   const openTopupGoal = (goal) => {
     setSelectedItem(goal);
-    setTopupForm({ amount: '', syncWallet: true, walletId: defaultWalletId });
+    setTopupForm({
+      amount: '',
+      syncWallet: true,
+      walletId: defaultWalletId,
+      date: todayStr,
+      note: '',
+    });
     setError('');
     setModalMode('topupGoal');
   };
@@ -365,11 +500,20 @@ export default function PlanPage({ initialTab = 'budget' }) {
   const handleSaveGoal = async (e) => {
     e.preventDefault();
     try {
-      await addGoal({
-        ...goalForm,
-        targetAmount: Number(goalForm.targetAmount),
-        savedAmount: Number(goalForm.savedAmount || 0),
-      });
+      if (modalMode === 'editGoal' && selectedItem) {
+        await updateGoal(selectedItem.id, {
+          name: goalForm.name,
+          targetAmount: Number(goalForm.targetAmount),
+          deadline: goalForm.deadline,
+          color: goalForm.color,
+        });
+      } else {
+        await addGoal({
+          ...goalForm,
+          targetAmount: Number(goalForm.targetAmount),
+          savedAmount: Number(goalForm.savedAmount || 0),
+        });
+      }
       closeModal();
     } catch (err) {
       setError(err.message);
@@ -384,6 +528,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
         amount: Number(topupForm.amount),
         syncWallet: topupForm.syncWallet,
         walletId: topupForm.walletId || defaultWalletId,
+        date: topupForm.date || todayStr,
+        note: topupForm.note,
       });
       closeModal();
     } catch (err) {
@@ -391,14 +537,39 @@ export default function PlanPage({ initialTab = 'budget' }) {
     }
   };
 
+  const handleDeleteGoal = async (id) => {
+    await deleteGoal(id);
+    if (expandedGoalHistory === id) setExpandedGoalHistory(null);
+    setConfirmDelete(null);
+  };
+
   // --- HANDLERS TAGIHAN RUTIN ---
   const openAddRecurring = () => {
     setRecForm({
-      name: '', type: 'expense', amount: '', dueDay: '1',
-      walletId: defaultWalletId, categoryId: defaultExpCatId
+      name: '', type: 'expense', amount: '', cycle: 'monthly',
+      dueDay: '1', dueMonth: '1', dueWeekday: '1',
+      walletId: defaultWalletId, categoryId: defaultExpCatId,
     });
     setError('');
     setModalMode('addRecurring');
+  };
+
+  const openEditRecurring = (item) => {
+    const norm = normalizeRecurring(item);
+    setSelectedItem(item);
+    setRecForm({
+      name: item.name || '',
+      type: item.type || 'expense',
+      amount: String(item.amount || ''),
+      cycle: norm.cycle,
+      dueDay: String(norm.dueDay),
+      dueMonth: String(norm.dueMonth),
+      dueWeekday: String(norm.dueWeekday),
+      walletId: item.walletId ? String(item.walletId) : defaultWalletId,
+      categoryId: item.categoryId ? String(item.categoryId) : '',
+    });
+    setError('');
+    setModalMode('editRecurring');
   };
 
   const handleSaveRecurring = async (e) => {
@@ -407,20 +578,34 @@ export default function PlanPage({ initialTab = 'budget' }) {
       setError('Nama dan nominal wajib diisi.');
       return;
     }
-    await db.recurring.add({
+    const payload = {
       name: recForm.name.trim(),
       type: recForm.type,
       amount: Number(recForm.amount),
+      cycle: recForm.cycle,
       dueDay: Math.min(31, Math.max(1, Number(recForm.dueDay) || 1)),
+      dueMonth: Math.min(12, Math.max(1, Number(recForm.dueMonth) || 1)),
+      dueWeekday: Math.min(6, Math.max(0, Number(recForm.dueWeekday ?? 1))),
       walletId: Number(recForm.walletId || defaultWalletId),
       categoryId: recForm.categoryId ? Number(recForm.categoryId) : null,
-      lastPaidMonth: '',
-      createdAt: new Date().toISOString(),
-    });
+    };
+
+    if (modalMode === 'editRecurring' && selectedItem) {
+      await db.recurring.update(selectedItem.id, payload);
+    } else {
+      await db.recurring.add({
+        ...payload,
+        lastPaidPeriod: '',
+        lastPaidMonth: '',
+        createdAt: new Date().toISOString(),
+      });
+    }
     closeModal();
   };
 
   const handlePayRecurring = async (item) => {
+    const periodKey = getRecurringPeriodKey(item, todayStr);
+    const norm = normalizeRecurring(item);
     await addTransaction({
       type: item.type,
       amount: item.amount,
@@ -430,13 +615,49 @@ export default function PlanPage({ initialTab = 'budget' }) {
       note: `Rutin: ${item.name}`,
       systemTag: 'recurring',
     });
-    await db.recurring.update(item.id, { lastPaidMonth: currentMonth });
+    await db.recurring.update(item.id, {
+      lastPaidPeriod: periodKey,
+      ...(norm.cycle === 'monthly' ? { lastPaidMonth: periodKey } : {}),
+    });
   };
 
   const formatNumInput = (val) => (val ? Number(val).toLocaleString('id-ID') : '');
   const totalBudgetPct =
     totalAllocated > 0 ? Math.min(100, (totalBudgetedSpent / totalAllocated) * 100) : 0;
   const isTotalOver = totalAllocated > 0 && totalBudgetedSpent > totalAllocated;
+  const recCategories = categories.filter((c) => c.type === recForm.type);
+
+  const recSchedulePreview = getRecurringScheduleLabel({
+    cycle: recForm.cycle,
+    dueDay: Number(recForm.dueDay) || 1,
+    dueMonth: Number(recForm.dueMonth) || 1,
+    dueWeekday: Number(recForm.dueWeekday ?? 1),
+  });
+
+  const modalTitle =
+    modalMode === 'editBudget'
+      ? 'Edit Anggaran'
+      : modalMode === 'addBudgetCat'
+      ? 'Tambah Anggaran Baru'
+      : modalMode === 'addDebt'
+      ? 'Catat Hutang / Piutang'
+      : modalMode === 'editDebt'
+      ? 'Edit Hutang / Piutang'
+      : modalMode === 'payDebt'
+      ? selectedItem?.type === 'payable'
+        ? 'Bayar Cicilan Hutang'
+        : 'Terima Pembayaran'
+      : modalMode === 'addGoal'
+      ? 'Buat Target Tabungan'
+      : modalMode === 'editGoal'
+      ? 'Edit Target Tabungan'
+      : modalMode === 'topupGoal'
+      ? `Setor ke ${selectedItem?.name || ''}`
+      : modalMode === 'addRecurring'
+      ? 'Tambah Tagihan Rutin'
+      : modalMode === 'editRecurring'
+      ? 'Edit Tagihan Rutin'
+      : '';
 
   // Komponen Pemilih Ikon
   const renderIconPicker = (selectedIcon, selectedColor, onSelect) => (
@@ -524,28 +745,53 @@ export default function PlanPage({ initialTab = 'budget' }) {
       {/* TAB 0: ALOKASI ANGGARAN */}
       {subTab === 'budget' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-600">Periode Realisasi</span>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <span className="text-xs font-semibold text-slate-600 block">Periode Realisasi</span>
+              <span className="text-[10px] text-slate-600">
+                {formatPeriodRangeLabel(budgetPeriod, startDay)}
+              </span>
+            </div>
             <div className="flex items-center gap-1 glass-card rounded-xl p-1">
               <button
-                onClick={() => setBudgetMonth((m) => shiftMonth(m, -1))}
+                onClick={() => setBudgetPeriod((m) => shiftMonthKey(m, -1))}
                 className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
-                aria-label="Bulan Sebelumnya"
+                aria-label="Periode Sebelumnya"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="text-xs font-semibold text-slate-800 px-2 min-w-[88px] text-center">
-                {formatMonthLabel(budgetMonth)}
+              <span className="text-xs font-semibold text-slate-800 px-2 min-w-[112px] text-center num-tabular">
+                {formatPeriodPickerLabel(budgetPeriod, startDay)}
               </span>
               <button
-                onClick={() => setBudgetMonth((m) => shiftMonth(m, 1))}
+                onClick={() => setBudgetPeriod((m) => shiftMonthKey(m, 1))}
                 className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
-                aria-label="Bulan Berikutnya"
+                aria-label="Periode Berikutnya"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           </div>
+
+          {budgetPeriod !== currentPeriod && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-violet-50 border border-violet-200 px-3 py-2">
+              <p className="text-[11px] text-violet-700 font-medium">
+                Melihat anggaran periode lain (bukan periode berjalan).
+              </p>
+              <button
+                onClick={() => setBudgetPeriod(currentPeriod)}
+                className="text-[11px] font-bold text-violet-700 underline underline-offset-2 shrink-0"
+              >
+                Periode Ini
+              </button>
+            </div>
+          )}
+
+          {budgetNotice && (
+            <p className="text-[11px] font-medium text-violet-700 bg-violet-50 border border-violet-200 rounded-xl px-3 py-2">
+              {budgetNotice}
+            </p>
+          )}
 
           <div className="glass-card rounded-2xl p-4 space-y-3 border-violet-200">
             <div className="flex items-start justify-between gap-2">
@@ -599,16 +845,16 @@ export default function PlanPage({ initialTab = 'budget' }) {
               </div>
               <div>
                 <p className="text-[10px] text-slate-600">
-                  {totalMonthIncome > 0 ? 'Pemasukan Blm Dialokasi' : 'Pemasukan Bulan Ini'}
+                  {totalPeriodIncome > 0 ? 'Pemasukan Blm Dialokasi' : 'Pemasukan Periode Ini'}
                 </p>
                 <p
                   className={`text-xs font-bold mt-0.5 num-tabular truncate ${
-                    totalMonthIncome > 0 && unallocatedIncome < 0
+                    totalPeriodIncome > 0 && unallocatedIncome < 0
                       ? 'text-amber-700'
                       : 'text-violet-600'
                   }`}
                 >
-                  {totalMonthIncome > 0
+                  {totalPeriodIncome > 0
                     ? formatRupiah(unallocatedIncome, hideBalance)
                     : formatRupiah(0, hideBalance)}
                 </p>
@@ -618,12 +864,19 @@ export default function PlanPage({ initialTab = 'budget' }) {
             {overBudgetCount > 0 && (
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-medium">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{overBudgetCount} kategori melebihi batas anggaran bulan ini.</span>
+                <span>{overBudgetCount} kategori melebihi batas anggaran periode ini.</span>
               </div>
             )}
+
+            <button
+              onClick={handleCopyPreviousBudgets}
+              className="w-full py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-violet-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+            >
+              <Copy className="w-3.5 h-3.5" /> Salin Alokasi dari Periode Sebelumnya
+            </button>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {[
               { id: 'all', label: `Semua (${budgetItems.length})` },
               {
@@ -638,7 +891,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
               <button
                 key={f.id}
                 onClick={() => setBudgetFilter(f.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition shrink-0 ${
                   budgetFilter === f.id
                     ? 'bg-indigo-100 text-violet-700'
                     : 'glass-card text-slate-600'
@@ -653,7 +906,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
             <div className="glass-card rounded-2xl p-8 text-center">
               <p className="text-sm font-medium text-slate-600">Belum ada kategori di filter ini</p>
               <p className="text-xs text-slate-600 mt-1">
-                Tekan tombol Tambah atau ketuk Edit pada kategori untuk menetapkan budget.
+                Tekan tombol Tambah atau ketuk Edit pada kategori untuk menetapkan budget periode ini.
               </p>
             </div>
           ) : (
@@ -790,6 +1043,9 @@ export default function PlanPage({ initialTab = 'budget' }) {
                 const pct = d.amount > 0 ? Math.min(100, (paid / d.amount) * 100) : 0;
                 const isOverdue = d.dueDate && d.dueDate < todayStr && d.status !== 'paid';
                 const isPayable = d.type === 'payable';
+                const payments = debtPaymentsByDebt[d.id] || [];
+                const showHistory = expandedDebtHistory === d.id;
+                const isConfirming = confirmDelete?.kind === 'debt' && confirmDelete?.id === d.id;
 
                 return (
                   <div key={d.id} className="glass-card rounded-2xl p-4 space-y-3">
@@ -846,27 +1102,105 @@ export default function PlanPage({ initialTab = 'budget' }) {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-end gap-2 pt-1">
+                    <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
                       <button
-                        onClick={() => db.debts.delete(d.id)}
-                        className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-rose-700 transition"
-                        aria-label="Hapus"
+                        onClick={() => setExpandedDebtHistory(showHistory ? null : d.id)}
+                        className="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-violet-700 text-[11px] font-semibold flex items-center gap-1"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <History className="w-3.5 h-3.5" /> Riwayat ({payments.length})
                       </button>
-                      {d.status !== 'paid' && (
+                      <div className="flex items-center gap-2">
                         <button
-                          onClick={() => openPayDebt(d)}
-                          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
-                            isPayable
-                              ? 'bg-rose-100 text-rose-600 border border-rose-200 hover:bg-rose-200'
-                              : 'bg-violet-100 text-violet-600 border border-violet-200 hover:bg-violet-200'
-                          }`}
+                          onClick={() => openEditDebt(d)}
+                          className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-violet-700 transition"
+                          aria-label="Edit"
                         >
-                          {isPayable ? 'Bayar Cicilan' : 'Terima Bayar'}
+                          <Pencil className="w-4 h-4" />
                         </button>
-                      )}
+                        <button
+                          onClick={() =>
+                            setConfirmDelete(isConfirming ? null : { kind: 'debt', id: d.id })
+                          }
+                          className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-rose-700 transition"
+                          aria-label="Hapus"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                        {d.status !== 'paid' && (
+                          <button
+                            onClick={() => openPayDebt(d)}
+                            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                              isPayable
+                                ? 'bg-rose-100 text-rose-600 border border-rose-200 hover:bg-rose-200'
+                                : 'bg-violet-100 text-violet-600 border border-violet-200 hover:bg-violet-200'
+                            }`}
+                          >
+                            {isPayable ? 'Bayar Cicilan' : 'Terima Bayar'}
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {isConfirming && (
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-indigo-100">
+                        <span className="text-[11px] text-rose-600">
+                          Hapus catatan ini beserta riwayat pembayarannya?
+                        </span>
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            onClick={() => setConfirmDelete(null)}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-50 text-xs text-slate-600"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            onClick={() => handleDeleteDebt(d.id)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 text-xs font-semibold text-white"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {showHistory && (
+                      <div className="rounded-xl bg-slate-50 border border-indigo-100 p-3 space-y-2">
+                        <p className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                          <History className="w-3.5 h-3.5 text-violet-600" /> Riwayat Pembayaran
+                        </p>
+                        {payments.length === 0 ? (
+                          <p className="text-[11px] text-slate-600">
+                            Belum ada pembayaran tercatat.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {payments.map((p) => (
+                              <div
+                                key={p.id}
+                                className="rounded-lg bg-white border border-indigo-100 px-2.5 py-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-semibold text-slate-900">
+                                    {formatDateShort(p.date)}
+                                  </span>
+                                  <span className="text-[11px] font-bold text-emerald-700 num-tabular">
+                                    {formatRupiah(p.amount, hideBalance)}
+                                  </span>
+                                </div>
+                                <p className="text-[10px] text-slate-600 mt-0.5 truncate">
+                                  {p.walletId
+                                    ? `${p.syncWallet ? 'Sinkron dompet' : 'Tanpa sinkron'}: ${
+                                        walletMap[p.walletId]?.name || 'Dompet'
+                                      }`
+                                    : 'Tanpa dompet'}
+                                  {p.note ? ` • ${p.note}` : ''}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -911,6 +1245,9 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   ? Math.min(100, (g.savedAmount / g.targetAmount) * 100)
                   : 0;
                 const done = g.savedAmount >= g.targetAmount;
+                const topups = goalTopupsByGoal[g.id] || [];
+                const showHistory = expandedGoalHistory === g.id;
+                const isConfirming = confirmDelete?.kind === 'goal' && confirmDelete?.id === g.id;
 
                 return (
                   <div key={g.id} className="glass-card rounded-2xl p-4 space-y-3">
@@ -956,27 +1293,105 @@ export default function PlanPage({ initialTab = 'budget' }) {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-end gap-2 pt-1">
+                    <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
                       <button
-                        onClick={() => db.goals.delete(g.id)}
-                        className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-rose-700"
-                        aria-label="Hapus Target"
+                        onClick={() => setExpandedGoalHistory(showHistory ? null : g.id)}
+                        className="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-violet-700 text-[11px] font-semibold flex items-center gap-1"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <History className="w-3.5 h-3.5" /> Riwayat ({topups.length})
                       </button>
-                      {done ? (
-                        <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Tercapai
-                        </span>
-                      ) : (
+                      <div className="flex items-center gap-2">
                         <button
-                          onClick={() => openTopupGoal(g)}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold hover:bg-emerald-200 transition"
+                          onClick={() => openEditGoal(g)}
+                          className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-violet-700"
+                          aria-label="Edit Target"
                         >
-                          + Setor
+                          <Pencil className="w-4 h-4" />
                         </button>
-                      )}
+                        <button
+                          onClick={() =>
+                            setConfirmDelete(isConfirming ? null : { kind: 'goal', id: g.id })
+                          }
+                          className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-rose-700"
+                          aria-label="Hapus Target"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                        {done ? (
+                          <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Tercapai
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => openTopupGoal(g)}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold hover:bg-emerald-200 transition"
+                          >
+                            + Setor
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {isConfirming && (
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-indigo-100">
+                        <span className="text-[11px] text-rose-600">
+                          Hapus target ini beserta riwayat setorannya?
+                        </span>
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            onClick={() => setConfirmDelete(null)}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-50 text-xs text-slate-600"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            onClick={() => handleDeleteGoal(g.id)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 text-xs font-semibold text-white"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {showHistory && (
+                      <div className="rounded-xl bg-slate-50 border border-indigo-100 p-3 space-y-2">
+                        <p className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                          <History className="w-3.5 h-3.5 text-violet-600" /> Riwayat Setoran
+                        </p>
+                        {topups.length === 0 ? (
+                          <p className="text-[11px] text-slate-600">
+                            Belum ada setoran tercatat.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {topups.map((t) => (
+                              <div
+                                key={t.id}
+                                className="rounded-lg bg-white border border-indigo-100 px-2.5 py-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-semibold text-slate-900">
+                                    {formatDateShort(t.date)}
+                                  </span>
+                                  <span className="text-[11px] font-bold text-emerald-700 num-tabular">
+                                    +{formatRupiah(t.amount, hideBalance)}
+                                  </span>
+                                </div>
+                                <p className="text-[10px] text-slate-600 mt-0.5 truncate">
+                                  {t.walletId
+                                    ? `${t.syncWallet ? 'Potong dompet' : 'Tanpa sinkron'}: ${
+                                        walletMap[t.walletId]?.name || 'Dompet'
+                                      }`
+                                    : 'Tanpa dompet'}
+                                  {t.note ? ` • ${t.note}` : ''}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -988,7 +1403,11 @@ export default function PlanPage({ initialTab = 'budget' }) {
       {/* TAB 3: TAGIHAN RUTIN */}
       {subTab === 'recurring' && (
         <div className="space-y-3">
-          {recurring.length === 0 ? (
+          <p className="text-[11px] text-slate-600 px-1">
+            Tagihan bulanan, mingguan, atau tahunan bisa dicatat sekali klik. Pengingat muncul di
+            Beranda saat mendekati jatuh tempo.
+          </p>
+          {sortedRecurring.length === 0 ? (
             <div className="glass-card rounded-2xl p-8 text-center">
               <p className="text-sm font-medium text-slate-600">Belum ada tagihan rutin</p>
               <p className="text-xs text-slate-600 mt-1">
@@ -996,50 +1415,114 @@ export default function PlanPage({ initialTab = 'budget' }) {
               </p>
             </div>
           ) : (
-            recurring.map((item) => {
-              const isPaidThisMonth = item.lastPaidMonth === currentMonth;
+            sortedRecurring.map((item) => {
+              const paidPeriod = isRecurringPaid(item, todayStr);
+              const nextDue = getRecurringNextDue(item, todayStr);
+              const schedule = getRecurringScheduleLabel(item);
+              const isConfirming =
+                confirmDelete?.kind === 'recurring' && confirmDelete?.id === item.id;
+              const daysLabel = formatDaysUntil(nextDue.daysUntil);
+
               return (
-                <div
-                  key={item.id}
-                  className="glass-card rounded-2xl p-4 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-violet-100 text-violet-600">
-                        TGL {item.dueDay}
-                      </span>
-                      <h3 className="text-sm font-bold text-slate-900 truncate">{item.name}</h3>
+                <div key={item.id} className="glass-card rounded-2xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-violet-100 text-violet-600">
+                          {schedule}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                            item.type === 'income'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-rose-100 text-rose-600'
+                          }`}
+                        >
+                          {item.type === 'income' ? 'MASUK' : 'KELUAR'}
+                        </span>
+                        <h3 className="text-sm font-bold text-slate-900 truncate">{item.name}</h3>
+                      </div>
+                      <p
+                        className={`text-sm font-bold mt-1 num-tabular ${
+                          item.type === 'income' ? 'text-emerald-700' : 'text-rose-600'
+                        }`}
+                      >
+                        {item.type === 'income' ? '+' : '-'}
+                        {formatRupiah(item.amount, hideBalance)}
+                      </p>
+                      <p
+                        className={`text-[10px] font-semibold mt-0.5 ${
+                          nextDue.daysUntil < 0 && !paidPeriod
+                            ? 'text-rose-600'
+                            : nextDue.daysUntil <= 3
+                            ? 'text-amber-700'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        {paidPeriod
+                          ? `Lunas periode ini • Berikutnya ${formatDateShort(nextDue.dueDate)} (${daysLabel})`
+                          : `Jatuh tempo ${formatDateShort(nextDue.dueDate)} (${daysLabel})`}
+                      </p>
                     </div>
-                    <p
-                      className={`text-sm font-bold mt-1 num-tabular ${
-                        item.type === 'income' ? 'text-emerald-700' : 'text-rose-600'
-                      }`}
-                    >
-                      {item.type === 'income' ? '+' : '-'}
-                      {formatRupiah(item.amount, hideBalance)}
-                    </p>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => openEditRecurring(item)}
+                        className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-violet-700"
+                        aria-label="Edit Tagihan Rutin"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() =>
+                          setConfirmDelete(
+                            isConfirming ? null : { kind: 'recurring', id: item.id }
+                          )
+                        }
+                        className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-rose-700"
+                        aria-label="Hapus Tagihan Rutin"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                      {paidPeriod ? (
+                        <span className="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Lunas
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => handlePayRecurring(item)}
+                          className="px-3.5 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold active:scale-95 transition"
+                        >
+                          Catat
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => db.recurring.delete(item.id)}
-                      className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-rose-700"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                    {isPaidThisMonth ? (
-                      <span className="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Lunas
+                  {isConfirming && (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-indigo-100">
+                      <span className="text-[11px] text-rose-600">
+                        Hapus tagihan rutin &ldquo;{item.name}&rdquo;?
                       </span>
-                    ) : (
-                      <button
-                        onClick={() => handlePayRecurring(item)}
-                        className="px-3.5 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold active:scale-95 transition"
-                      >
-                        Catat
-                      </button>
-                    )}
-                  </div>
+                      <div className="flex gap-1.5 shrink-0">
+                        <button
+                          onClick={() => setConfirmDelete(null)}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 text-xs text-slate-600"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await db.recurring.delete(item.id);
+                            setConfirmDelete(null);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 text-xs font-semibold text-white"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -1049,19 +1532,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
       {/* MODAL MULTI-FUNGSI */}
       {modalMode && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end justify-center">
-          <div className="w-full max-w-md bg-white rounded-t-3xl border-t border-indigo-100 p-5 max-h-[90vh] overflow-y-auto animate-sheet">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end md:items-center justify-center">
+          <div className="w-full max-w-md bg-white rounded-t-3xl md:rounded-3xl border-t md:border border-indigo-100 p-5 max-h-[92vh] overflow-y-auto animate-sheet">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold text-slate-900">
-                {modalMode === 'editBudget' && 'Edit Anggaran'}
-                {modalMode === 'addBudgetCat' && 'Tambah Anggaran Baru'}
-                {modalMode === 'addDebt' && 'Catat Hutang / Piutang'}
-                {modalMode === 'payDebt' &&
-                  (selectedItem?.type === 'payable' ? 'Bayar Cicilan Hutang' : 'Terima Pembayaran')}
-                {modalMode === 'addGoal' && 'Buat Target Tabungan'}
-                {modalMode === 'topupGoal' && `Setor ke ${selectedItem?.name}`}
-                {modalMode === 'addRecurring' && 'Tambah Tagihan Rutin'}
-              </h2>
+              <h2 className="text-base font-bold text-slate-900">{modalTitle}</h2>
               <button
                 onClick={closeModal}
                 className="p-2 rounded-xl bg-indigo-50 text-slate-600 hover:text-slate-900"
@@ -1073,6 +1547,13 @@ export default function PlanPage({ initialTab = 'budget' }) {
             {/* FORM EDIT / UPDATE / DELETE ANGGARAN */}
             {modalMode === 'editBudget' && (
               <form onSubmit={handleSaveEditBudget} className="space-y-3.5">
+                <p className="text-[11px] text-slate-600">
+                  Anggaran berlaku untuk periode{' '}
+                  <span className="font-semibold text-slate-800">
+                    {formatPeriodPickerLabel(budgetPeriod, startDay)}
+                  </span>
+                  .
+                </p>
                 <div>
                   <label className="text-[11px] text-slate-600 block mb-1.5">
                     Nama Anggaran
@@ -1114,7 +1595,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                 <div className="rounded-2xl bg-slate-50 border border-indigo-100 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <label className="text-[11px] text-slate-600">
-                      Batas Anggaran Bulanan (Rp)
+                      Batas Anggaran Periode (Rp)
                     </label>
                     {selectedItem?.budget > 0 && (
                       <button
@@ -1224,7 +1705,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   >
                     {expenseCategories.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name} {c.budget > 0 ? `(Saat ini: ${formatRupiah(c.budget)})` : ''}
+                        {c.name}{' '}
+                        {budgetMap[c.id] > 0
+                          ? `(Periode ini: ${formatRupiah(budgetMap[c.id])})`
+                          : ''}
                       </option>
                     ))}
                   </select>
@@ -1269,7 +1753,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
                 <div className="rounded-2xl bg-slate-50 border border-indigo-100 p-3.5 space-y-2.5">
                   <label className="text-[11px] text-slate-600 block">
-                    Nominal Alokasi Bulanan (Rp)
+                    Nominal Alokasi Periode (Rp) • {formatPeriodPickerLabel(budgetPeriod, startDay)}
                   </label>
                   <input
                     type="text"
@@ -1313,8 +1797,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
               </form>
             )}
 
-            {/* FORM TAMBAH HUTANG / PIUTANG */}
-            {modalMode === 'addDebt' && (
+            {/* FORM TAMBAH / EDIT HUTANG / PIUTANG */}
+            {(modalMode === 'addDebt' || modalMode === 'editDebt') && (
               <form onSubmit={handleSaveDebt} className="space-y-3.5">
                 <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-50 border border-indigo-100">
                   <button
@@ -1356,6 +1840,16 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-violet-500"
                 />
 
+                {modalMode === 'editDebt' && (
+                  <p className="text-[11px] text-slate-600">
+                    Sudah terbayar:{' '}
+                    <span className="font-semibold text-slate-800 num-tabular">
+                      {formatRupiah(selectedItem?.paidAmount || 0, hideBalance)}
+                    </span>
+                    . Nominal total tidak boleh lebih kecil dari jumlah yang sudah terbayar.
+                  </p>
+                )}
+
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="text-[11px] text-slate-600 block mb-1">Jatuh Tempo</label>
@@ -1378,26 +1872,30 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 text-xs text-slate-600 pt-1">
-                  <input
-                    type="checkbox"
-                    checked={debtForm.syncWallet}
-                    onChange={(e) => setDebtForm({ ...debtForm, syncWallet: e.target.checked })}
-                    className="accent-violet-600"
-                  />
-                  Sinkronkan langsung ke saldo dompet
-                </label>
+                {modalMode === 'addDebt' && (
+                  <>
+                    <label className="flex items-center gap-2 text-xs text-slate-600 pt-1">
+                      <input
+                        type="checkbox"
+                        checked={debtForm.syncWallet}
+                        onChange={(e) => setDebtForm({ ...debtForm, syncWallet: e.target.checked })}
+                        className="accent-violet-600"
+                      />
+                      Sinkronkan langsung ke saldo dompet
+                    </label>
 
-                {debtForm.syncWallet && (
-                  <select
-                    value={debtForm.walletId}
-                    onChange={(e) => setDebtForm({ ...debtForm, walletId: e.target.value })}
-                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
-                  >
-                    {wallets.map((w) => (
-                      <option key={w.id} value={w.id}>{w.name}</option>
-                    ))}
-                  </select>
+                    {debtForm.syncWallet && (
+                      <select
+                        value={debtForm.walletId}
+                        onChange={(e) => setDebtForm({ ...debtForm, walletId: e.target.value })}
+                        className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
+                      >
+                        {wallets.map((w) => (
+                          <option key={w.id} value={w.id}>{w.name}</option>
+                        ))}
+                      </select>
+                    )}
+                  </>
                 )}
 
                 {error && <p className="text-xs text-rose-600">{error}</p>}
@@ -1405,7 +1903,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   type="submit"
                   className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm"
                 >
-                  Simpan
+                  {modalMode === 'editDebt' ? 'Simpan Perubahan' : 'Simpan'}
                 </button>
               </form>
             )}
@@ -1415,6 +1913,13 @@ export default function PlanPage({ initialTab = 'budget' }) {
               <form onSubmit={handlePayDebt} className="space-y-3.5">
                 <p className="text-xs text-slate-600">
                   Pihak: <span className="text-slate-900 font-semibold">{selectedItem?.person}</span>
+                  {' • '}Sisa:{' '}
+                  <span className="text-slate-900 font-semibold num-tabular">
+                    {formatRupiah(
+                      Math.max(0, (selectedItem?.amount || 0) - (selectedItem?.paidAmount || 0)),
+                      hideBalance
+                    )}
+                  </span>
                 </p>
                 <input
                   type="text"
@@ -1425,7 +1930,29 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     setPayForm({ ...payForm, amount: e.target.value.replace(/\D/g, '') })
                   }
                   className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-base font-bold text-slate-900"
+                  autoFocus
                 />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[11px] text-slate-600 block mb-1">Tanggal Bayar</label>
+                    <input
+                      type="date"
+                      value={payForm.date}
+                      onChange={(e) => setPayForm({ ...payForm, date: e.target.value })}
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-600 block mb-1">Catatan</label>
+                    <input
+                      type="text"
+                      placeholder="Cicilan ke-1 (opsional)"
+                      value={payForm.note}
+                      onChange={(e) => setPayForm({ ...payForm, note: e.target.value })}
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                </div>
                 <label className="flex items-center gap-2 text-xs text-slate-600">
                   <input
                     type="checkbox"
@@ -1456,8 +1983,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
               </form>
             )}
 
-            {/* FORM TAMBAH TARGET TABUNGAN */}
-            {modalMode === 'addGoal' && (
+            {/* FORM TAMBAH / EDIT TARGET TABUNGAN */}
+            {(modalMode === 'addGoal' || modalMode === 'editGoal') && (
               <form onSubmit={handleSaveGoal} className="space-y-3.5">
                 <input
                   type="text"
@@ -1477,19 +2004,28 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm font-bold text-slate-900"
                 />
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="text-[11px] text-slate-600 block mb-1">Sudah Terkumpul</label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="0"
-                      value={formatNumInput(goalForm.savedAmount)}
-                      onChange={(e) =>
-                        setGoalForm({ ...goalForm, savedAmount: e.target.value.replace(/\D/g, '') })
-                      }
-                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
-                    />
-                  </div>
+                  {modalMode === 'addGoal' ? (
+                    <div>
+                      <label className="text-[11px] text-slate-600 block mb-1">Sudah Terkumpul</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="0"
+                        value={formatNumInput(goalForm.savedAmount)}
+                        onChange={(e) =>
+                          setGoalForm({ ...goalForm, savedAmount: e.target.value.replace(/\D/g, '') })
+                        }
+                        className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="text-[11px] text-slate-600 block mb-1">Terkumpul Saat Ini</label>
+                      <div className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 num-tabular">
+                        {formatRupiah(selectedItem?.savedAmount || 0, hideBalance)}
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <label className="text-[11px] text-slate-600 block mb-1">Batas Waktu</label>
                     <input
@@ -1521,7 +2057,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   type="submit"
                   className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm"
                 >
-                  Simpan Target
+                  {modalMode === 'editGoal' ? 'Simpan Perubahan' : 'Simpan Target'}
                 </button>
               </form>
             )}
@@ -1540,6 +2076,27 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-base font-bold text-slate-900"
                   autoFocus
                 />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[11px] text-slate-600 block mb-1">Tanggal Setor</label>
+                    <input
+                      type="date"
+                      value={topupForm.date}
+                      onChange={(e) => setTopupForm({ ...topupForm, date: e.target.value })}
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-600 block mb-1">Catatan</label>
+                    <input
+                      type="text"
+                      placeholder="Setoran bulanan (opsional)"
+                      value={topupForm.note}
+                      onChange={(e) => setTopupForm({ ...topupForm, note: e.target.value })}
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+                </div>
                 <label className="flex items-center gap-2 text-xs text-slate-600">
                   <input
                     type="checkbox"
@@ -1570,8 +2127,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
               </form>
             )}
 
-            {/* FORM TAMBAH TAGIHAN RUTIN */}
-            {modalMode === 'addRecurring' && (
+            {/* FORM TAMBAH / EDIT TAGIHAN RUTIN */}
+            {(modalMode === 'addRecurring' || modalMode === 'editRecurring') && (
               <form onSubmit={handleSaveRecurring} className="space-y-3.5">
                 <input
                   type="text"
@@ -1580,27 +2137,132 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   onChange={(e) => setRecForm({ ...recForm, name: e.target.value })}
                   className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900"
                 />
-                <div className="grid grid-cols-2 gap-2.5">
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="Nominal (Rp)"
-                    value={formatNumInput(recForm.amount)}
-                    onChange={(e) =>
-                      setRecForm({ ...recForm, amount: e.target.value.replace(/\D/g, '') })
+
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-50 border border-indigo-100">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRecForm({
+                        ...recForm,
+                        type: 'expense',
+                        categoryId: recForm.type === 'expense' ? recForm.categoryId : defaultExpCatId,
+                      })
                     }
-                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm font-bold text-slate-900"
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={31}
-                    placeholder="Tgl (1-31)"
-                    value={recForm.dueDay}
-                    onChange={(e) => setRecForm({ ...recForm, dueDay: e.target.value })}
-                    className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-sm text-slate-900"
-                  />
+                    className={`py-2 rounded-lg text-xs font-bold ${
+                      recForm.type === 'expense' ? 'bg-rose-600 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    Pengeluaran
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRecForm({ ...recForm, type: 'income', categoryId: '' })}
+                    className={`py-2 rounded-lg text-xs font-bold ${
+                      recForm.type === 'income' ? 'bg-emerald-700 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    Pemasukan
+                  </button>
                 </div>
+
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Nominal (Rp)"
+                  value={formatNumInput(recForm.amount)}
+                  onChange={(e) => setRecForm({ ...recForm, amount: e.target.value.replace(/\D/g, '') })}
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm font-bold text-slate-900"
+                />
+
+                <div>
+                  <label className="text-[11px] text-slate-600 block mb-1.5">Siklus Tagihan</label>
+                  <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-50 border border-indigo-100">
+                    {[
+                      { id: 'monthly', label: 'Bulanan' },
+                      { id: 'weekly', label: 'Mingguan' },
+                      { id: 'yearly', label: 'Tahunan' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setRecForm({ ...recForm, cycle: opt.id })}
+                        className={`py-2 rounded-lg text-xs font-bold transition ${
+                          recForm.cycle === opt.id
+                            ? 'bg-violet-600 text-white'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {recForm.cycle === 'weekly' && (
+                  <div>
+                    <label className="text-[11px] text-slate-600 block mb-1">Hari Jatuh Tempo</label>
+                    <select
+                      value={recForm.dueWeekday}
+                      onChange={(e) => setRecForm({ ...recForm, dueWeekday: e.target.value })}
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
+                    >
+                      {WEEKDAY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          Setiap {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {recForm.cycle === 'monthly' && (
+                  <div>
+                    <label className="text-[11px] text-slate-600 block mb-1">Tanggal Jatuh Tempo</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={recForm.dueDay}
+                      onChange={(e) => setRecForm({ ...recForm, dueDay: e.target.value })}
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-sm text-slate-900"
+                    />
+                  </div>
+                )}
+
+                {recForm.cycle === 'yearly' && (
+                  <div className="grid grid-cols-[1.4fr_1fr] gap-2.5">
+                    <div>
+                      <label className="text-[11px] text-slate-600 block mb-1">Bulan</label>
+                      <select
+                        value={recForm.dueMonth}
+                        onChange={(e) => setRecForm({ ...recForm, dueMonth: e.target.value })}
+                        className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-2.5 py-2.5 text-xs text-slate-900"
+                      >
+                        {MONTH_NAMES.map((name, idx) => (
+                          <option key={name} value={idx + 1}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-slate-600 block mb-1">Tanggal</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={recForm.dueDay}
+                        onChange={(e) => setRecForm({ ...recForm, dueDay: e.target.value })}
+                        className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-sm text-slate-900"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-xl bg-violet-50 border border-violet-200 px-3 py-2 text-[11px] font-semibold text-violet-700">
+                  Jadwal: {recSchedulePreview}
+                </div>
+
                 <select
                   value={recForm.walletId}
                   onChange={(e) => setRecForm({ ...recForm, walletId: e.target.value })}
@@ -1610,12 +2272,24 @@ export default function PlanPage({ initialTab = 'budget' }) {
                     <option key={w.id} value={w.id}>Dompet: {w.name}</option>
                   ))}
                 </select>
+
+                <select
+                  value={recForm.categoryId}
+                  onChange={(e) => setRecForm({ ...recForm, categoryId: e.target.value })}
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
+                >
+                  <option value="">Kategori: Tanpa kategori</option>
+                  {recCategories.map((c) => (
+                    <option key={c.id} value={c.id}>Kategori: {c.name}</option>
+                  ))}
+                </select>
+
                 {error && <p className="text-xs text-rose-600">{error}</p>}
                 <button
                   type="submit"
                   className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm"
                 >
-                  Simpan Tagihan
+                  {modalMode === 'editRecurring' ? 'Simpan Perubahan' : 'Simpan Tagihan'}
                 </button>
               </form>
             )}

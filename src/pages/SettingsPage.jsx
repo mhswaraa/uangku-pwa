@@ -1,9 +1,23 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  ShieldCheck, Download, Upload, Lock, Plus, Trash2, CheckCircle2, AlertCircle
+  ShieldCheck, Download, Upload, Lock, Plus, Trash2, CheckCircle2, AlertCircle,
+  Moon, Sun, CalendarDays, FileSpreadsheet, FileText, Cloud, ChevronLeft, ChevronRight,
 } from 'lucide-react';
-import { db } from '../db/database';
+import {
+  db, DEFAULT_SETTINGS, seedDefaultWalletsAndCategories, deleteTransaction, setCategoryBudget,
+} from '../db/database';
+import {
+  getCurrentPeriodKey, shiftMonthKey, getPeriodRange, normalizeStartDay, getTodayStr,
+  formatPeriodPickerLabel, formatPeriodRangeLabel,
+} from '../utils/period';
+import {
+  getPeriodTotals, getYearTotals, isDateInYearPeriod, MONTH_NAMES, getBackupAgeInfo,
+} from '../utils/analytics';
+import {
+  downloadBlob, buildTransactionsCsv, buildMealsCsv, buildCashFlowPdf,
+} from '../utils/export';
+import { blobToDataUrl, dataUrlToBlob } from '../utils/image';
 
 // Label ramah untuk setiap tabel IndexedDB
 const TABLE_LABELS = {
@@ -16,11 +30,134 @@ const TABLE_LABELS = {
   debts: 'Hutang & Piutang',
   goals: 'Target Tabungan',
   recurring: 'Tagihan Rutin',
+  categoryBudgets: 'Anggaran Kategori per Periode',
+  debtPayments: 'Riwayat Cicilan Hutang',
+  goalTopups: 'Riwayat Setoran Target',
+  netWorthSnapshots: 'Snapshot Kekayaan Bersih',
+  receipts: 'Foto Struk',
 };
+
+// Modul reset selektif
+const RESET_MODULES = [
+  {
+    key: 'transactions',
+    label: 'Transaksi & Saldo',
+    tables: ['transactions', 'receipts', 'netWorthSnapshots'],
+    desc: 'Menghapus semua transaksi, foto struk, snapshot kekayaan bersih, mereset saldo dompet ke Rp 0, serta menghapus status sinkron makan harian & status lunas tagihan rutin.',
+    run: async () => {
+      await db.transaction(
+        'rw',
+        db.transactions,
+        db.receipts,
+        db.wallets,
+        db.netWorthSnapshots,
+        db.dailyMeals,
+        db.recurring,
+        async () => {
+          await db.transactions.clear();
+          await db.receipts.clear();
+          await db.netWorthSnapshots.clear();
+          const allWallets = await db.wallets.toArray();
+          for (const w of allWallets) {
+            await db.wallets.update(w.id, { balance: 0 });
+          }
+          await db.dailyMeals.toCollection().modify({ syncEnabled: false, transactionId: null });
+          await db.recurring.toCollection().modify({ lastPaidPeriod: '', lastPaidMonth: '' });
+        }
+      );
+    },
+  },
+  {
+    key: 'dailyMeals',
+    label: 'Catatan Makan Harian',
+    tables: ['dailyMeals', 'mealBudgets'],
+    desc: 'Menghapus semua catatan makan harian & anggaran makan bulanan. Transaksi hasil sinkronisasi makan ikut dihapus dan saldo dompet dikembalikan.',
+    run: async () => {
+      const linked = await db.transactions.filter((t) => t.systemTag === 'dailyMeal').toArray();
+      for (const tx of linked) {
+        await deleteTransaction(tx.id);
+      }
+      await db.transaction('rw', db.dailyMeals, db.mealBudgets, async () => {
+        await db.dailyMeals.clear();
+        await db.mealBudgets.clear();
+      });
+    },
+  },
+  {
+    key: 'categoryBudgets',
+    label: 'Anggaran Kategori per Periode',
+    tables: ['categoryBudgets'],
+    desc: 'Menghapus semua alokasi anggaran kategori di seluruh periode (riwayat anggaran bulan lalu ikut terhapus).',
+    run: async () => {
+      await db.transaction('rw', db.categoryBudgets, db.categories, async () => {
+        await db.categoryBudgets.clear();
+        await db.categories.toCollection().modify({ budget: 0 });
+      });
+    },
+  },
+  {
+    key: 'debts',
+    label: 'Hutang & Piutang',
+    tables: ['debts', 'debtPayments'],
+    desc: 'Menghapus semua catatan hutang/piutang beserta riwayat cicilannya. Transaksi kas yang sudah tercatat tetap ada.',
+    run: async () => {
+      await db.transaction('rw', db.debts, db.debtPayments, async () => {
+        await db.debts.clear();
+        await db.debtPayments.clear();
+      });
+    },
+  },
+  {
+    key: 'goals',
+    label: 'Target Tabungan',
+    tables: ['goals', 'goalTopups'],
+    desc: 'Menghapus semua target tabungan beserta riwayat setorannya. Transaksi kas yang sudah tercatat tetap ada.',
+    run: async () => {
+      await db.transaction('rw', db.goals, db.goalTopups, async () => {
+        await db.goals.clear();
+        await db.goalTopups.clear();
+      });
+    },
+  },
+  {
+    key: 'recurring',
+    label: 'Tagihan Rutin',
+    tables: ['recurring'],
+    desc: 'Menghapus semua jadwal tagihan rutin (bulanan, mingguan, tahunan).',
+    run: async () => {
+      await db.recurring.clear();
+    },
+  },
+  {
+    key: 'snapshots',
+    label: 'Snapshot Kekayaan Bersih',
+    tables: ['netWorthSnapshots'],
+    desc: 'Menghapus riwayat snapshot grafik tren kekayaan bersih di Beranda.',
+    run: async () => {
+      await db.netWorthSnapshots.clear();
+    },
+  },
+  {
+    key: 'receipts',
+    label: 'Foto Struk',
+    tables: ['receipts'],
+    desc: 'Menghapus semua lampiran foto struk yang tersimpan offline (transaksi tetap ada).',
+    run: async () => {
+      await db.receipts.clear();
+    },
+  },
+];
 
 export default function SettingsPage({ onLockNow }) {
   const pinSetting = useLiveQuery(() => db.settings.get('pin'));
+  const themeSetting = useLiveQuery(() => db.settings.get('theme'));
+  const paydaySetting = useLiveQuery(() => db.settings.get('paydayDay'));
+  const lastBackupSetting = useLiveQuery(() => db.settings.get('lastBackupAt'));
+
   const categories = useLiveQuery(() => db.categories.toArray()) || [];
+  const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
+  const transactions = useLiveQuery(() => db.transactions.toArray()) || [];
+  const dailyMeals = useLiveQuery(() => db.dailyMeals.toArray()) || [];
   const txCount = useLiveQuery(() => db.transactions.count()) || 0;
   const walletCount = useLiveQuery(() => db.wallets.count()) || 0;
 
@@ -36,21 +173,88 @@ export default function SettingsPage({ onLockNow }) {
   }, []) || {};
 
   const activePin = pinSetting?.value || '';
+  const theme = themeSetting?.value === 'dark' ? 'dark' : 'light';
+  const savedPayday = normalizeStartDay(paydaySetting?.value ?? 1);
+  const backupInfo = getBackupAgeInfo(lastBackupSetting?.value);
 
   const [pinInput, setPinInput] = useState('');
   const [newCatName, setNewCatName] = useState('');
   const [newCatType, setNewCatType] = useState('expense');
   const [newCatBudget, setNewCatBudget] = useState('');
+  const [paydayInput, setPaydayInput] = useState(String(savedPayday));
+  const [reportMode, setReportMode] = useState('monthly');
+  const [reportPeriod, setReportPeriod] = useState(() => getCurrentPeriodKey(1));
+  const [reportYear, setReportYear] = useState(() => Number(getTodayStr().slice(0, 4)));
   const [statusMsg, setStatusMsg] = useState(null); // { type: 'ok' | 'err', text: string }
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmResetKey, setConfirmResetKey] = useState(null);
+  const [confirmResetAll, setConfirmResetAll] = useState(false);
   const fileInputRef = useRef(null);
+
+  // Sinkronkan input tanggal awal buku saat data live query siap / berubah
+  useEffect(() => {
+    setPaydayInput(String(savedPayday));
+  }, [savedPayday]);
+
+  // Saat tanggal awal buku berubah, sesuaikan periode laporan ke periode berjalan
+  useEffect(() => {
+    const key = getCurrentPeriodKey(savedPayday);
+    setReportPeriod(key);
+    setReportYear(Number(key.slice(0, 4)));
+  }, [savedPayday]);
+
+  const reportBudgetRows = useLiveQuery(
+    () => db.categoryBudgets.where('month').equals(reportPeriod).toArray(),
+    [reportPeriod]
+  ) || [];
+
+  const currentPeriod = getCurrentPeriodKey(savedPayday);
+  const previewDay = normalizeStartDay(paydayInput || 1);
+  const previewPeriod = getCurrentPeriodKey(previewDay);
 
   const notify = (type, text) => {
     setStatusMsg({ type, text });
     setTimeout(() => setStatusMsg(null), 3500);
   };
 
-  // Simpan / Ubah PIN
+  // ==========================================
+  // TEMA TERANG / GELAP
+  // ==========================================
+  const toggleTheme = async () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    await db.settings.put({ key: 'theme', value: next });
+    try {
+      window.localStorage.setItem('uangku-theme', next);
+    } catch {
+      // abaikan
+    }
+    notify('ok', next === 'dark' ? 'Mode gelap diaktifkan.' : 'Mode terang diaktifkan.');
+  };
+
+  // ==========================================
+  // TANGGAL AWAL BUKU (SIKLUS GAJIAN)
+  // ==========================================
+  const handleSavePayday = async (e) => {
+    e.preventDefault();
+    const n = Number(paydayInput);
+    if (!Number.isInteger(n) || n < 1 || n > 31) {
+      notify('err', 'Tanggal awal buku harus berupa angka 1 sampai 31.');
+      return;
+    }
+    await db.settings.put({ key: 'paydayDay', value: n });
+    notify(
+      'ok',
+      n === 1
+        ? 'Siklus keuangan disetel ke bulan kalender biasa (tanggal 1).'
+        : `Tanggal awal buku disetel ke tanggal ${n}. Beranda, Riwayat, Statistik, dan Rencana kini memakai periode ${formatPeriodRangeLabel(
+            getCurrentPeriodKey(n),
+            n
+          )}.`
+    );
+  };
+
+  // ==========================================
+  // PIN
+  // ==========================================
   const handleSavePin = async (e) => {
     e.preventDefault();
     const cleaned = pinInput.replace(/\D/g, '');
@@ -68,56 +272,209 @@ export default function SettingsPage({ onLockNow }) {
     notify('ok', 'Kunci PIN dinonaktifkan.');
   };
 
-  // Tambah Kategori Baru
+  // ==========================================
+  // TAMBAH KATEGORI BARU (+ ANGGARAN PERIODE BERJALAN)
+  // ==========================================
   const handleAddCategory = async (e) => {
     e.preventDefault();
     if (!newCatName.trim()) return;
-    await db.categories.add({
+    const budget = newCatType === 'expense' ? Number(newCatBudget.replace(/\D/g, '')) || 0 : 0;
+    const newId = await db.categories.add({
       name: newCatName.trim(),
       type: newCatType,
       color: newCatType === 'expense' ? '#f43f5e' : '#10b981',
       icon: newCatType === 'expense' ? 'ShoppingBag' : 'PlusCircle',
-      budget: newCatType === 'expense' ? Number(newCatBudget) || 0 : 0,
+      budget: 0,
     });
+    if (newCatType === 'expense' && budget > 0) {
+      await setCategoryBudget(currentPeriod, newId, budget);
+    }
     setNewCatName('');
     setNewCatBudget('');
-    notify('ok', 'Kategori baru ditambahkan.');
+    notify(
+      'ok',
+      newCatType === 'expense' && budget > 0
+        ? `Kategori baru ditambahkan dengan anggaran ${formatPeriodPickerLabel(currentPeriod, savedPayday)}.`
+        : 'Kategori baru ditambahkan.'
+    );
   };
 
-  // Export SEMUA tabel IndexedDB ke file JSON (otomatis ikut jika ada tabel baru)
-  const handleExport = async () => {
-    const tableNames = db.tables.map((t) => t.name);
-    const entries = await Promise.all(
-      tableNames.map(async (name) => [name, await db.table(name).toArray()])
+  // ==========================================
+  // EXPORT LAPORAN (CSV & PDF)
+  // ==========================================
+  const reportTxRows = () => {
+    if (reportMode === 'monthly') {
+      const { start, end } = getPeriodRange(reportPeriod, savedPayday);
+      return transactions.filter((t) => t.date && t.date >= start && t.date <= end);
+    }
+    return transactions.filter((t) => isDateInYearPeriod(t.date, reportYear, savedPayday));
+  };
+
+  const handleExportTxCsv = () => {
+    const rows = reportTxRows();
+    const csv = buildTransactionsCsv({ transactions: rows, wallets, categories });
+    const tag = reportMode === 'monthly' ? reportPeriod : String(reportYear);
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `uangku-transaksi-${tag}.csv`);
+    notify('ok', `CSV transaksi (${rows.length} baris) berhasil diunduh.`);
+  };
+
+  const handleExportMealsCsv = () => {
+    const tag = reportMode === 'monthly' ? reportPeriod : String(reportYear);
+    const rows = dailyMeals.filter((m) =>
+      reportMode === 'monthly'
+        ? m.date?.startsWith(reportPeriod)
+        : m.date?.startsWith(String(reportYear))
     );
+    const label =
+      reportMode === 'monthly'
+        ? formatPeriodPickerLabel(reportPeriod, 1)
+        : `Tahun ${reportYear}`;
+    const csv = buildMealsCsv({ meals: rows, monthLabel: label });
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `uangku-makan-${tag}.csv`);
+    notify('ok', `CSV rekap makan (${rows.length} catatan) berhasil diunduh.`);
+  };
+
+  const handleExportPdf = () => {
+    const catMap = Object.fromEntries(categories.map((c) => [c.id, c]));
+    const generatedAt = new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const txRows = reportTxRows();
+    const spentByCat = {};
+    let totalExpense = 0;
+    for (const tx of txRows) {
+      if (tx.type === 'expense') {
+        const amt = Number(tx.amount) || 0;
+        spentByCat[tx.categoryId] = (spentByCat[tx.categoryId] || 0) + amt;
+        totalExpense += amt;
+      }
+    }
+    const categoryRows = Object.entries(spentByCat)
+      .map(([catId, amount]) => ({
+        name: catMap[catId]?.name || 'Lainnya',
+        amount,
+      }))
+      .filter((r) => r.amount > 0)
+      .sort((a, b) => b.amount - a.amount)
+      .map((r) => ({
+        ...r,
+        pct: totalExpense > 0 ? Math.round((r.amount / totalExpense) * 100) : 0,
+      }));
+
+    let title;
+    let periodLabel;
+    let summary;
+    let monthlyRows = [];
+    let budgetRows = [];
+    let tag;
+
+    if (reportMode === 'monthly') {
+      summary = getPeriodTotals(transactions, reportPeriod, savedPayday);
+      title = 'Laporan Arus Kas Bulanan';
+      periodLabel = formatPeriodPickerLabel(reportPeriod, savedPayday);
+      tag = `bulanan-${reportPeriod}`;
+      const budgetMap = Object.fromEntries(
+        reportBudgetRows.map((r) => [Number(r.categoryId), Number(r.amount) || 0])
+      );
+      budgetRows = categories
+        .filter((c) => c.type === 'expense' && (budgetMap[c.id] || 0) > 0)
+        .map((c) => {
+          const budget = budgetMap[c.id];
+          const spent = spentByCat[c.id] || 0;
+          return { name: c.name, budget, spent, over: spent > budget };
+        })
+        .sort((a, b) => b.budget - a.budget);
+    } else {
+      summary = getYearTotals(transactions, reportYear, savedPayday);
+      title = 'Laporan Arus Kas Tahunan';
+      periodLabel = `Tahun ${reportYear}`;
+      tag = `tahunan-${reportYear}`;
+      monthlyRows = Array.from({ length: 12 }, (_, idx) => {
+        const key = `${reportYear}-${String(idx + 1).padStart(2, '0')}`;
+        const t = getPeriodTotals(transactions, key, savedPayday);
+        return {
+          label: MONTH_NAMES[idx],
+          income: t.income,
+          expense: t.expense,
+          net: t.net,
+          savingRate: t.savingRate,
+        };
+      });
+    }
+
+    const topExpenses = txRows
+      .filter((t) => t.type === 'expense')
+      .sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0))
+      .slice(0, 5)
+      .map((t) => ({
+        date: t.date || '-',
+        categoryName: catMap[t.categoryId]?.name || 'Lainnya',
+        note: t.note || '-',
+        amount: Number(t.amount) || 0,
+      }));
+
+    const blob = buildCashFlowPdf({
+      title,
+      periodLabel,
+      generatedAt,
+      summary,
+      monthlyRows,
+      categoryRows,
+      budgetRows,
+      topExpenses,
+    });
+    downloadBlob(blob, `uangku-laporan-${tag}.pdf`);
+    notify('ok', `PDF ${title.toLowerCase()} berhasil diunduh.`);
+  };
+
+  // ==========================================
+  // BACKUP JSON (TERMASUK BLOB STRUK) & IMPORT
+  // ==========================================
+  const handleExport = async () => {
+    const nowIso = new Date().toISOString();
+    // Catat waktu backup terakhir sebelum menyusun snapshot
+    await db.settings.put({ key: 'lastBackupAt', value: nowIso });
+
+    const tableNames = db.tables.map((t) => t.name);
+    const entries = [];
+    for (const name of tableNames) {
+      let rows = await db.table(name).toArray();
+      if (name === 'receipts') {
+        rows = await Promise.all(
+          rows.map(async (row) => {
+            if (row.blob instanceof Blob) {
+              const dataUrl = await blobToDataUrl(row.blob);
+              return { ...row, blob: dataUrl, blobIsDataUrl: true };
+            }
+            return row;
+          })
+        );
+      }
+      entries.push([name, rows]);
+    }
     const data = Object.fromEntries(entries);
 
     const payload = {
       app: 'UangKu-PWA',
-      version: 2,
-      exportedAt: new Date().toISOString(),
+      version: 3,
+      exportedAt: nowIso,
       data,
     };
 
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json',
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const dateTag = new Date().toISOString().slice(0, 10);
-    a.href = url;
-    a.download = `uangku-backup-${dateTag}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    // Jangan revoke langsung; sebagian browser mobile membatalkan unduhan jika URL dicabut terlalu cepat
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBlob(blob, `uangku-backup-${nowIso.slice(0, 10)}.json`);
 
     const totalRows = entries.reduce((sum, [, rows]) => sum + rows.length, 0);
-    notify('ok', `Backup lengkap (${totalRows} data dari ${entries.length} jenis) berhasil diunduh.`);
+    notify(
+      'ok',
+      `Backup lengkap (${totalRows} data dari ${entries.length} jenis, termasuk foto struk) berhasil diunduh.`
+    );
   };
 
-  // Import file JSON backup
   const handleImportFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -133,6 +490,32 @@ export default function SettingsPage({ onLockNow }) {
 
       const tableNames = db.tables.map((t) => t.name);
 
+      // Siapkan data di luar transaksi (konversi data URL struk -> Blob)
+      const prepared = {};
+      for (const name of tableNames) {
+        let rows = Array.isArray(data[name]) ? data[name] : [];
+        if (name === 'receipts') {
+          rows = rows
+            .map((row) => {
+              if (!row || row.txId === undefined) return null;
+              if (typeof row.blob === 'string' && row.blob.startsWith('data:')) {
+                try {
+                  const { blobIsDataUrl, ...rest } = row;
+                  void blobIsDataUrl;
+                  return { ...rest, blob: dataUrlToBlob(row.blob) };
+                } catch {
+                  return null;
+                }
+              }
+              const { blobIsDataUrl, ...rest } = row;
+              void blobIsDataUrl;
+              return rest.blob instanceof Blob ? rest : null;
+            })
+            .filter(Boolean);
+        }
+        prepared[name] = rows;
+      }
+
       await db.transaction('rw', db.tables, async () => {
         // Kosongkan semua tabel dulu agar data lama tidak bentrok
         for (const name of tableNames) {
@@ -141,15 +524,21 @@ export default function SettingsPage({ onLockNow }) {
 
         // Pulihkan semua tabel yang ada di file backup
         for (const name of tableNames) {
-          const rows = data[name];
-          if (Array.isArray(rows) && rows.length) {
+          const rows = prepared[name];
+          if (rows.length) {
             await db.table(name).bulkAdd(rows);
           }
         }
       });
 
+      // Pastikan pengaturan wajib ada (untuk backup versi lama)
+      for (const def of DEFAULT_SETTINGS) {
+        const existing = await db.settings.get(def.key);
+        if (!existing) await db.settings.put({ ...def });
+      }
+
       const restored = tableNames.reduce(
-        (sum, name) => sum + (Array.isArray(data[name]) ? data[name].length : 0),
+        (sum, name) => sum + (prepared[name]?.length || 0),
         0
       );
       notify('ok', `Data backup berhasil dipulihkan (${restored} data).`);
@@ -160,21 +549,65 @@ export default function SettingsPage({ onLockNow }) {
     }
   };
 
-  // Reset Transaksi & Saldo
-  const handleResetTransactions = async () => {
-    await db.transaction('rw', db.wallets, db.transactions, async () => {
-      await db.transactions.clear();
-      const allWallets = await db.wallets.toArray();
-      for (const w of allWallets) {
-        await db.wallets.update(w.id, { balance: 0 });
-      }
-    });
-    setConfirmReset(false);
-    notify('ok', 'Semua transaksi dihapus & saldo direset ke Rp 0.');
+  // ==========================================
+  // RESET SELEKTIF PER MODUL & RESET SEMUA
+  // ==========================================
+  const handleModuleReset = async (mod) => {
+    try {
+      await mod.run();
+      setConfirmResetKey(null);
+      notify('ok', `${mod.label} berhasil direset.`);
+    } catch (err) {
+      notify('err', err.message || `Gagal mereset ${mod.label}.`);
+    }
   };
 
+  const handleResetAll = async () => {
+    try {
+      // Pertahankan PIN, tema, & tanggal awal buku
+      const keepKeys = ['pin', 'theme', 'paydayDay'];
+      const kept = {};
+      for (const key of keepKeys) {
+        const row = await db.settings.get(key);
+        if (row) kept[key] = row.value;
+      }
+
+      await db.transaction('rw', db.tables, async () => {
+        for (const table of db.tables) {
+          await db.table(table.name).clear();
+        }
+      });
+
+      await seedDefaultWalletsAndCategories();
+      const defaultSettings = DEFAULT_SETTINGS.map((s) => ({
+        ...s,
+        value: kept[s.key] !== undefined ? kept[s.key] : s.value,
+      }));
+      await db.settings.bulkAdd(defaultSettings);
+
+      setConfirmResetAll(false);
+      setConfirmResetKey(null);
+      notify(
+        'ok',
+        'Semua data berhasil direset ke kondisi awal. Dompet & kategori default telah dibuat ulang (PIN, tema, dan tanggal awal buku dipertahankan).'
+      );
+    } catch (err) {
+      notify('err', err.message || 'Gagal mereset semua data.');
+    }
+  };
+
+  const reportTitle =
+    reportMode === 'monthly'
+      ? formatPeriodPickerLabel(reportPeriod, savedPayday)
+      : `Tahun ${reportYear}`;
+
+  const reportRangeText =
+    reportMode === 'monthly'
+      ? formatPeriodRangeLabel(reportPeriod, savedPayday)
+      : `12 periode bulanan mulai Januari s/d Desember ${reportYear}`;
+
   return (
-    <div className="space-y-5 pb-4">
+    <div className="space-y-5 pb-4 animate-page">
       <header className="pt-2">
         <h1 className="text-xl font-bold text-slate-900">Setelan</h1>
         <p className="text-xs text-slate-600 mt-0.5">
@@ -199,6 +632,94 @@ export default function SettingsPage({ onLockNow }) {
           <span>{statusMsg.text}</span>
         </div>
       )}
+
+      {/* Bagian 0: Tampilan & Siklus Keuangan */}
+      <section className="rounded-2xl bg-white border border-indigo-100 p-4 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-900">Tampilan & Siklus Keuangan</h2>
+
+        {/* Mode Gelap / Terang */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="w-full flex items-center justify-between gap-3 rounded-2xl bg-slate-50 border border-indigo-100 p-3 text-left active:scale-[0.99] transition"
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                theme === 'dark'
+                  ? 'bg-violet-100 text-violet-700'
+                  : 'bg-amber-100 text-amber-700'
+              }`}
+            >
+              {theme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-slate-900">
+                Mode {theme === 'dark' ? 'Gelap' : 'Terang'}
+              </span>
+              <span className="block text-[11px] text-slate-600">
+                Ketuk untuk beralih ke mode {theme === 'dark' ? 'terang' : 'gelap'}. Preferensi
+                tersimpan otomatis.
+              </span>
+            </span>
+          </span>
+          <span
+            className={`w-11 h-6 rounded-full p-0.5 transition flex items-center shrink-0 ${
+              theme === 'dark' ? 'bg-violet-600 justify-end' : 'bg-slate-300 justify-start'
+            }`}
+          >
+            <span className="w-5 h-5 rounded-full bg-white shadow" />
+          </span>
+        </button>
+
+        {/* Tanggal Awal Buku */}
+        <form onSubmit={handleSavePayday} className="rounded-2xl bg-slate-50 border border-indigo-100 p-3 space-y-2.5">
+          <div className="flex items-start gap-2.5">
+            <span className="w-9 h-9 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center shrink-0">
+              <CalendarDays className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-slate-900">Tanggal Awal Buku (Siklus Gajian)</p>
+              <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                Isi <span className="font-semibold">1</span> untuk bulan kalender biasa, atau{' '}
+                <span className="font-semibold">25/28</span> agar periode berjalan dari tanggal gajian
+                sampai sehari sebelum tanggal yang sama bulan berikutnya. Berlaku untuk Beranda,
+                Riwayat, Statistik, dan Rencana.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <label className="text-[10px] font-semibold text-slate-600 block mb-1">
+                Tanggal (1–31)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={paydayInput}
+                onChange={(e) => setPaydayInput(e.target.value)}
+                className="w-full rounded-xl bg-white border border-indigo-100 px-3 py-2 text-sm font-bold text-slate-900 num-tabular focus:outline-none focus:border-violet-500"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold shrink-0 active:scale-95 transition"
+            >
+              Simpan
+            </button>
+          </div>
+
+          <p className="text-[10px] text-slate-600 leading-relaxed">
+            Pratinjau periode berjalan (tgl {previewDay}):{' '}
+            <span className="font-semibold text-slate-800">
+              {formatPeriodRangeLabel(previewPeriod, previewDay)}
+            </span>
+            {savedPayday !== 1 && previewDay === savedPayday ? ' • sedang aktif' : ''}
+          </p>
+        </form>
+      </section>
 
       {/* Bagian 1: Keamanan PIN */}
       <section className="rounded-2xl bg-white border border-indigo-100 p-4 space-y-3">
@@ -251,7 +772,6 @@ export default function SettingsPage({ onLockNow }) {
               Matikan PIN
             </button>
           </div>
-          
         )}
       </section>
 
@@ -296,25 +816,148 @@ export default function SettingsPage({ onLockNow }) {
             </button>
           </div>
           {newCatType === 'expense' && (
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="Alokasi budget bulanan (opsional, Rp)"
-              value={newCatBudget ? Number(newCatBudget).toLocaleString('id-ID') : ''}
-              onChange={(e) => setNewCatBudget(e.target.value.replace(/\D/g, ''))}
-              className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-violet-500"
-            />
+            <>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="Alokasi anggaran periode ini (opsional, Rp)"
+                value={newCatBudget ? Number(newCatBudget).toLocaleString('id-ID') : ''}
+                onChange={(e) => setNewCatBudget(e.target.value.replace(/\D/g, ''))}
+                className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-violet-500"
+              />
+              <p className="text-[10px] text-slate-600">
+                Alokasi disimpan untuk periode berjalan ({formatPeriodPickerLabel(currentPeriod, savedPayday)}),
+                bukan permanen ke semua bulan.
+              </p>
+            </>
           )}
         </form>
       </section>
 
-      {/* Bagian 3: Backup & Restore (Export / Import JSON) */}
+      {/* Bagian 3: Export Laporan (CSV & PDF) */}
+      <section className="rounded-2xl bg-white border border-indigo-100 p-4 space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Export Laporan</h2>
+          <p className="text-[11px] text-slate-600 mt-0.5">
+            Unduh laporan siap pakai: CSV untuk Excel/Google Sheets dan PDF ringkasan arus kas yang
+            mudah dibaca. Terpisah dari Backup JSON (yang memuat seluruh data mentah).
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-50 border border-indigo-100">
+            <button
+              type="button"
+              onClick={() => setReportMode('monthly')}
+              className={`py-1.5 rounded-lg text-xs font-bold transition ${
+                reportMode === 'monthly' ? 'bg-violet-600 text-white' : 'text-slate-600'
+              }`}
+            >
+              Bulanan
+            </button>
+            <button
+              type="button"
+              onClick={() => setReportMode('yearly')}
+              className={`py-1.5 rounded-lg text-xs font-bold transition ${
+                reportMode === 'yearly' ? 'bg-violet-600 text-white' : 'text-slate-600'
+              }`}
+            >
+              Tahunan
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-1 rounded-xl bg-slate-50 border border-indigo-100 p-1">
+            <button
+              type="button"
+              onClick={() =>
+                reportMode === 'monthly'
+                  ? setReportPeriod((p) => shiftMonthKey(p, -1))
+                  : setReportYear((y) => y - 1)
+              }
+              className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
+              aria-label="Sebelumnya"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-xs font-semibold text-slate-900 px-2 text-center num-tabular">
+              {reportTitle}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                reportMode === 'monthly'
+                  ? setReportPeriod((p) => shiftMonthKey(p, 1))
+                  : setReportYear((y) => y + 1)
+              }
+              className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
+              aria-label="Berikutnya"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-[10px] text-slate-600 px-0.5">{reportRangeText}</p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={handleExportTxCsv}
+            className="py-2.5 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-emerald-100 transition"
+          >
+            <FileSpreadsheet className="w-4 h-4" /> CSV Transaksi
+          </button>
+          <button
+            type="button"
+            onClick={handleExportMealsCsv}
+            className="py-2.5 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-amber-100 transition"
+          >
+            <FileSpreadsheet className="w-4 h-4" /> CSV Rekap Makan
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            className="py-2.5 px-3 rounded-xl bg-violet-50 border border-violet-200 text-violet-700 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-violet-100 transition"
+          >
+            <FileText className="w-4 h-4" /> PDF Ringkasan
+          </button>
+        </div>
+        <p className="text-[10px] text-slate-600 leading-relaxed">
+          PDF {reportMode === 'monthly' ? 'bulanan' : 'tahunan'} berisi ringkasan pemasukan/pengeluaran,
+          saving rate, rincian kategori, {reportMode === 'monthly' ? 'anggaran vs realisasi, ' : 'rincian 12 bulan, '}
+          dan 5 pengeluaran terbesar.
+        </p>
+      </section>
+
+      {/* Bagian 4: Backup & Restore (Export / Import JSON) */}
       <section className="rounded-2xl bg-white border border-indigo-100 p-4 space-y-3">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">Backup & Pulihkan Data</h2>
           <p className="text-[11px] text-slate-600 mt-0.5">
             Simpan salinan file JSON ke HP Anda agar data aman jika ganti perangkat atau cache browser terhapus.
           </p>
+        </div>
+
+        {/* Indikator Umur Backup */}
+        <div
+          className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 ${
+            backupInfo.tone === 'good'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              : backupInfo.tone === 'warn'
+              ? 'bg-amber-50 border-amber-200 text-amber-700'
+              : 'bg-rose-50 border-rose-200 text-rose-600'
+          }`}
+        >
+          <Cloud className="w-4 h-4 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-xs font-bold">{backupInfo.label}</p>
+            <p className="text-[10px] opacity-90">
+              {backupInfo.tone === 'good'
+                ? 'Backup masih segar. Lakukan rutin tiap minggu.'
+                : backupInfo.tone === 'warn'
+                ? 'Sudah beberapa hari belum backup. Yuk backup sekarang.'
+                : 'Segera backup agar data tidak hilang saat ganti perangkat.'}
+            </p>
+          </div>
         </div>
 
         {/* Ringkasan semua data yang akan ikut diexport */}
@@ -349,44 +992,119 @@ export default function SettingsPage({ onLockNow }) {
             className="hidden"
           />
         </div>
+        <p className="text-[10px] text-slate-600">
+          Backup JSON menyertakan seluruh tabel, termasuk foto struk terkompresi. Import akan
+          mengganti semua data yang ada saat ini dengan isi file backup.
+        </p>
       </section>
 
-      {/* Bagian 4: Reset Data */}
-      <section className="rounded-2xl bg-white border border-rose-200 p-4 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-rose-600">Reset Riwayat Transaksi</h2>
-            <p className="text-[11px] text-slate-600">
-              Menghapus semua riwayat transaksi & mengembalikan saldo ke Rp 0.
-            </p>
-          </div>
-          {!confirmReset && (
-            <button
-              onClick={() => setConfirmReset(true)}
-              className="p-2 rounded-xl bg-rose-50 text-rose-600"
-              aria-label="Reset"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          )}
+      {/* Bagian 5: Reset Data Selektif */}
+      <section className="rounded-2xl bg-white border border-rose-200 p-4 space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-rose-600">Reset Data per Modul</h2>
+          <p className="text-[11px] text-slate-600 mt-0.5">
+            Hapus hanya data modul tertentu tanpa mengganggu data lain. Tindakan ini tidak bisa
+            dibatalkan, jadi backup dulu jika perlu.
+          </p>
         </div>
 
-        {confirmReset && (
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-indigo-100">
-            <button
-              onClick={() => setConfirmReset(false)}
-              className="px-3 py-1.5 rounded-lg bg-indigo-50 text-xs text-slate-600"
-            >
-              Batal
-            </button>
-            <button
-              onClick={handleResetTransactions}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 text-xs font-semibold text-white"
-            >
-              Ya, Hapus Semua
-            </button>
+        <div className="space-y-2">
+          {RESET_MODULES.map((mod) => {
+            const confirming = confirmResetKey === mod.key;
+            const count = mod.tables.reduce((sum, t) => sum + (tableCounts[t] || 0), 0);
+            return (
+              <div
+                key={mod.key}
+                className="rounded-xl bg-slate-50 border border-indigo-100 p-3 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900">
+                      {mod.label}{' '}
+                      <span className="font-semibold text-slate-600 num-tabular">({count})</span>
+                    </p>
+                    <p className="text-[10px] text-slate-600 mt-0.5 leading-relaxed">{mod.desc}</p>
+                  </div>
+                  {!confirming && (
+                    <button
+                      onClick={() => setConfirmResetKey(mod.key)}
+                      className="p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0"
+                      aria-label={`Reset ${mod.label}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                {confirming && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-indigo-100">
+                    <span className="text-[11px] text-rose-600 font-medium">
+                      Yakin reset {mod.label}?
+                    </span>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button
+                        onClick={() => setConfirmResetKey(null)}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-50 text-xs text-slate-600"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        onClick={() => handleModuleReset(mod)}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 text-xs font-semibold text-white"
+                      >
+                        Ya, Reset
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Reset Semua Data */}
+        <div className="rounded-xl border-2 border-dashed border-rose-200 p-3 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-rose-600">Reset Semua Data (Kembali ke Awal)</p>
+              <p className="text-[10px] text-slate-600 mt-0.5 leading-relaxed">
+                Menghapus seluruh data di semua modul lalu membuat ulang dompet & kategori default.
+                PIN, tema, dan tanggal awal buku dipertahankan.
+              </p>
+            </div>
+            {!confirmResetAll && (
+              <button
+                onClick={() => {
+                  setConfirmResetKey(null);
+                  setConfirmResetAll(true);
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-[11px] font-bold shrink-0"
+              >
+                Reset Semua
+              </button>
+            )}
           </div>
-        )}
+          {confirmResetAll && (
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-rose-200">
+              <span className="text-[11px] text-rose-600 font-semibold">
+                Semua data akan dihapus permanen. Lanjutkan?
+              </span>
+              <div className="flex gap-1.5 shrink-0">
+                <button
+                  onClick={() => setConfirmResetAll(false)}
+                  className="px-2.5 py-1 rounded-lg bg-indigo-50 text-xs text-slate-600"
+                >
+                  Batal
+                </button>
+                <button
+                  onClick={handleResetAll}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-xs font-semibold text-white"
+                >
+                  Ya, Hapus Semua
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </section>
     </div>
   );

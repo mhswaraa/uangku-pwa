@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { X, ArrowRight } from 'lucide-react';
+import {
+  X, ArrowRight, Camera, Trash2, Loader2, ReceiptText, Link2, AlertTriangle,
+} from 'lucide-react';
 import { db, addTransaction, updateTransaction } from '../db/database';
 import { getIcon } from '../utils/format';
+import { compressImageToWebp, formatBytes } from '../utils/image';
 
 function getTodayString() {
   const now = new Date();
@@ -40,6 +43,16 @@ export default function TransactionModal({
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
+  // State lampiran struk
+  const [receiptBlob, setReceiptBlob] = useState(null);
+  const [receiptName, setReceiptName] = useState('');
+  const [existingReceipt, setExistingReceipt] = useState(null);
+  const [receiptRemoved, setReceiptRemoved] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [isProcessingReceipt, setIsProcessingReceipt] = useState(false);
+  const [receiptError, setReceiptError] = useState('');
+  const receiptInputRef = useRef(null);
+
   const filteredCategories = categories.filter((c) => c.type === type);
 
   // Inisialisasi data saat modal dibuka (Mode Tambah vs Mode Edit)
@@ -66,6 +79,42 @@ export default function TransactionModal({
     }
   }, [isOpen, editingTx, defaultType, wallets]);
 
+  // Muat struk yang sudah tersimpan saat edit
+  useEffect(() => {
+    if (!isOpen) {
+      setPreviewUrl('');
+      return;
+    }
+    let cancelled = false;
+    setReceiptBlob(null);
+    setReceiptName('');
+    setExistingReceipt(null);
+    setReceiptRemoved(false);
+    setReceiptError('');
+    setPreviewUrl('');
+
+    if (editingTx?.id) {
+      db.receipts
+        .get(editingTx.id)
+        .then((row) => {
+          if (cancelled || !row?.blob) return;
+          setExistingReceipt(row);
+          setPreviewUrl(URL.createObjectURL(row.blob));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, editingTx]);
+
+  // Revoke object URL saat preview berubah / modal ditutup
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
   // Pastikan kategori terpilih cocok dengan tipe transaksi
   useEffect(() => {
     if (!isOpen || type === 'transfer' || filteredCategories.length === 0) return;
@@ -84,6 +133,32 @@ export default function TransactionModal({
     const current = Number(rawAmount) || 0;
     setRawAmount(String(current + val));
     setError('');
+  };
+
+  const handleReceiptChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      setReceiptError('');
+      setIsProcessingReceipt(true);
+      const { blob } = await compressImageToWebp(file, { maxSize: 1280, quality: 0.72 });
+      setReceiptBlob(blob);
+      setReceiptName(file.name || 'struk.webp');
+      setReceiptRemoved(false);
+      setPreviewUrl(URL.createObjectURL(blob));
+    } catch (err) {
+      setReceiptError(err.message || 'Gagal memproses foto struk.');
+    } finally {
+      setIsProcessingReceipt(false);
+    }
+  };
+
+  const handleRemoveReceipt = () => {
+    setReceiptBlob(null);
+    setReceiptName('');
+    setPreviewUrl('');
+    if (existingReceipt) setReceiptRemoved(true);
   };
 
   const formattedAmount = rawAmount ? Number(rawAmount).toLocaleString('id-ID') : '';
@@ -122,11 +197,28 @@ export default function TransactionModal({
 
     try {
       setIsSaving(true);
+      let txId;
       if (isEdit) {
         await updateTransaction(editingTx.id, payload);
+        txId = editingTx.id;
       } else {
-        await addTransaction(payload);
+        txId = await addTransaction(payload);
       }
+
+      // Simpan / hapus lampiran struk
+      if (receiptBlob) {
+        await db.receipts.put({
+          txId,
+          blob: receiptBlob,
+          mime: receiptBlob.type || 'image/webp',
+          name: receiptName || 'struk.webp',
+          size: receiptBlob.size,
+          createdAt: new Date().toISOString(),
+        });
+      } else if (receiptRemoved && txId) {
+        await db.receipts.delete(txId);
+      }
+
       onClose();
     } catch (err) {
       setError(err.message || 'Gagal menyimpan transaksi.');
@@ -141,9 +233,11 @@ export default function TransactionModal({
     { id: 'transfer', label: 'Transfer', activeClass: 'bg-violet-600 text-white shadow-lg shadow-indigo-500/25' },
   ];
 
+  const hasReceipt = Boolean(previewUrl);
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end justify-center">
-      <div className="w-full max-w-md bg-white backdrop-blur-xl rounded-t-3xl border-t border-indigo-100 max-h-[92vh] flex flex-col animate-sheet">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end md:items-center justify-center">
+      <div className="w-full max-w-md bg-white backdrop-blur-xl rounded-t-3xl md:rounded-3xl border-t md:border border-indigo-100 max-h-[92vh] flex flex-col animate-sheet">
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
           <h2 className="text-base font-bold text-slate-900">
             {isEdit ? 'Edit Transaksi' : 'Catat Transaksi'}
@@ -159,6 +253,15 @@ export default function TransactionModal({
         </div>
 
         <form onSubmit={handleSubmit} className="overflow-y-auto px-5 pb-6 space-y-4">
+          {editingTx?.systemTag === 'dailyMeal' && (
+            <div className="flex items-start gap-2 rounded-xl bg-violet-50 border border-violet-200 px-3 py-2 text-[11px] text-violet-700">
+              <Link2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Transaksi ini tersinkron dari catatan makan harian. Untuk mengubah rincian makan, edit dari halaman Makan atau kartu Input Makan di Beranda.
+              </span>
+            </div>
+          )}
+
           {/* Switcher Tipe */}
           <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-50 border border-indigo-100">
             {tabs.map((tab) => (
@@ -342,6 +445,80 @@ export default function TransactionModal({
             </div>
           </div>
 
+          {/* Lampiran Foto Struk (Offline, WebP terkompresi) */}
+          <div className="rounded-2xl bg-slate-50 border border-indigo-100 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <ReceiptText className="w-4 h-4 text-violet-600" /> Foto Struk (Opsional)
+                </p>
+                <p className="text-[10px] text-slate-600 mt-0.5">
+                  Dikompres otomatis ke WebP & disimpan offline di perangkat.
+                </p>
+              </div>
+              {hasReceipt && (
+                <button
+                  type="button"
+                  onClick={handleRemoveReceipt}
+                  className="p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0"
+                  aria-label="Hapus Foto Struk"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {hasReceipt ? (
+              <div className="space-y-2">
+                <div className="rounded-xl overflow-hidden border border-indigo-100 bg-white">
+                  <img
+                    src={previewUrl}
+                    alt="Pratinjau struk"
+                    className="w-full max-h-44 object-contain"
+                  />
+                </div>
+                <p className="text-[10px] text-slate-600 truncate">
+                  {receiptBlob
+                    ? `${receiptName || 'struk.webp'} • ${formatBytes(receiptBlob.size)} (WebP terkompresi)`
+                    : existingReceipt?.name
+                    ? `${existingReceipt.name} • ${formatBytes(existingReceipt.size || existingReceipt.blob?.size || 0)}`
+                    : 'Struk tersimpan'}
+                </p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => receiptInputRef.current?.click()}
+                disabled={isProcessingReceipt}
+                className="w-full py-2.5 rounded-xl bg-white border border-dashed border-indigo-200 text-xs font-semibold text-violet-600 hover:border-violet-400 flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {isProcessingReceipt ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" /> Mengompres gambar...
+                  </>
+                ) : (
+                  <>
+                    <Camera className="w-4 h-4" /> Lampirkan Foto Struk
+                  </>
+                )}
+              </button>
+            )}
+
+            <input
+              ref={receiptInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleReceiptChange}
+              className="hidden"
+            />
+
+            {receiptError && (
+              <p className="flex items-start gap-1.5 text-[11px] text-rose-600">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {receiptError}
+              </p>
+            )}
+          </div>
+
           {error && (
             <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
               {error}
@@ -350,7 +527,7 @@ export default function TransactionModal({
 
           <button
             type="submit"
-            disabled={isSaving}
+            disabled={isSaving || isProcessingReceipt}
             className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-bold text-sm shadow-lg shadow-violet-500/25 active:scale-[0.99] transition disabled:opacity-50"
           >
             {isSaving ? 'Menyimpan...' : isEdit ? 'Simpan Perubahan' : 'Simpan Transaksi'}

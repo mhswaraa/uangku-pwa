@@ -32,7 +32,7 @@ export default function BottomNav({ activeTab, onChangeTab, onOpenAdd }) {
   };
 
   return (
-    <div className="fixed bottom-3 left-0 right-0 z-40 px-3 pointer-events-none">
+    <div className="fixed bottom-3 left-0 right-0 z-40 px-3 pointer-events-none md:hidden">
       <nav className="max-w-md mx-auto glass-dock rounded-[28px] px-2 h-[68px] flex items-center justify-between pointer-events-auto relative">
         {leftTabs.map(renderTab)}
 

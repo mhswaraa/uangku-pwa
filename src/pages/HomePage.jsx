@@ -1,19 +1,50 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Eye, EyeOff, Settings, ArrowDownLeft, ArrowUpRight,
   ArrowLeftRight, Plus, Target, Handshake, Sparkles, PieChart, AlertTriangle, Wallet,
-  ChevronLeft, ChevronRight
+  ChevronLeft, ChevronRight, Utensils, Bell, Cloud, TrendingUp, TrendingDown, Minus,
+  Link2, Clock, CheckCircle2,
 } from 'lucide-react';
-import { db } from '../db/database';
+import { db, saveNetWorthSnapshot } from '../db/database';
 import {
-  formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon, shiftMonth, formatMonthLabel
+  formatRupiah, formatDateShort, getCurrentMonthPrefix, getIcon, formatMonthLabel,
 } from '../utils/format';
+import {
+  getTodayStr, getPeriodRange, getCurrentPeriodKey, shiftMonthKey,
+  normalizeStartDay, formatPeriodPickerLabel, formatPeriodRangeLabel,
+} from '../utils/period';
+import {
+  getPeriodTotals, getExpenseTrend, getSavingRateTrend,
+  getRecurringReminders, getDebtReminders, getBackupAgeInfo, formatDaysUntil,
+} from '../utils/analytics';
+import { getHolidayInfo } from '../utils/holidays';
 import AtmCard from '../components/AtmCard';
 import WalletModal from '../components/WalletModal';
+import MealDayModal from '../components/MealDayModal';
+
+const TONE_BADGE = {
+  good: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  bad: 'bg-rose-50 text-rose-600 border-rose-200',
+  warn: 'bg-amber-50 text-amber-700 border-amber-200',
+  neutral: 'bg-indigo-50 text-slate-600 border-indigo-100',
+};
+
+function getDayInfo(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00`);
+  const dayOfWeek = d.getDay();
+  const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+  const holiday = getHolidayInfo(dateStr);
+  return {
+    dayName: d.toLocaleDateString('id-ID', { weekday: 'long' }),
+    isRedDate: isWeekend || Boolean(holiday),
+    holiday,
+  };
+}
 
 export default function HomePage({
   onGoHistory,
+  onGoMeals,
   onGoPlan,
   onGoBudget,
   onGoStats,
@@ -21,19 +52,42 @@ export default function HomePage({
   onQuickAdd,
   onEditTx,
 }) {
-  const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
+  const walletsQ = useLiveQuery(() => db.wallets.toArray());
+  const wallets = walletsQ || [];
   const categories = useLiveQuery(() => db.categories.toArray()) || [];
   const transactions = useLiveQuery(() =>
     db.transactions.orderBy('date').reverse().toArray()
   ) || [];
-  const debts = useLiveQuery(() => db.debts.toArray()) || [];
+  const debtsQ = useLiveQuery(() => db.debts.toArray());
+  const debts = debtsQ || [];
   const goals = useLiveQuery(() => db.goals.toArray()) || [];
+  const recurring = useLiveQuery(() => db.recurring.toArray()) || [];
   const hideSetting = useLiveQuery(() => db.settings.get('hideBalance'));
+  const paydaySetting = useLiveQuery(() => db.settings.get('paydayDay'));
+  const lastBackupSetting = useLiveQuery(() => db.settings.get('lastBackupAt'));
+  const snapshots = useLiveQuery(() => db.netWorthSnapshots.orderBy('month').toArray()) || [];
+
+  const todayStr = getTodayStr();
+  const todayMeal = useLiveQuery(() => db.dailyMeals.get(todayStr), [todayStr]);
 
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
   const [editingWallet, setEditingWallet] = useState(null);
+  const [mealModalDate, setMealModalDate] = useState(null);
 
   const hideBalance = hideSetting?.value || false;
+  const startDay = normalizeStartDay(paydaySetting?.value ?? 1);
+  const currentPeriod = getCurrentPeriodKey(startDay);
+  const [selectedPeriod, setSelectedPeriod] = useState(() => getCurrentPeriodKey(1));
+
+  // Saat pengaturan tanggal awal buku berubah, kembali ke periode berjalan
+  useEffect(() => {
+    setSelectedPeriod(getCurrentPeriodKey(startDay));
+  }, [startDay]);
+
+  const categoryBudgetRows = useLiveQuery(
+    () => db.categoryBudgets.where('month').equals(selectedPeriod).toArray(),
+    [selectedPeriod]
+  ) || [];
 
   const toggleHideBalance = async () => {
     await db.settings.put({ key: 'hideBalance', value: !hideBalance });
@@ -49,47 +103,68 @@ export default function HomePage({
     setIsWalletModalOpen(true);
   };
 
-  const currentMonth = getCurrentMonthPrefix();
-  const [selectedMonth, setSelectedMonth] = useState(currentMonth);
-
-  const { totalCash, totalPayable, totalReceivable, netWorth, monthlyIncome, monthlyExpense, savingRate } =
-    useMemo(() => {
-      const cash = wallets.reduce((sum, w) => sum + (Number(w.balance) || 0), 0);
-      let payable = 0;
-      let receivable = 0;
-      for (const d of debts) {
-        if (d.status !== 'paid') {
-          const rem = Math.max(0, d.amount - (d.paidAmount || 0));
-          if (d.type === 'payable') payable += rem;
-          else receivable += rem;
-        }
+  const {
+    totalCash, totalPayable, totalReceivable, netWorth,
+    monthlyIncome, monthlyExpense, savingRate,
+    expenseTrend, savingTrend,
+  } = useMemo(() => {
+    const cash = wallets.reduce((sum, w) => sum + (Number(w.balance) || 0), 0);
+    let payable = 0;
+    let receivable = 0;
+    for (const d of debts) {
+      if (d.status !== 'paid') {
+        const rem = Math.max(0, d.amount - (d.paidAmount || 0));
+        if (d.type === 'payable') payable += rem;
+        else receivable += rem;
       }
-      const inc = transactions
-        .filter((t) => t.type === 'income' && t.date?.startsWith(selectedMonth))
-        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const exp = transactions
-        .filter((t) => t.type === 'expense' && t.date?.startsWith(selectedMonth))
-        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    }
 
-      const rate = inc > 0 ? Math.round(((inc - exp) / inc) * 100) : 0;
+    const cur = getPeriodTotals(transactions, selectedPeriod, startDay);
+    const prev = getPeriodTotals(transactions, shiftMonthKey(selectedPeriod, -1), startDay);
 
-      return {
-        totalCash: cash,
-        totalPayable: payable,
-        totalReceivable: receivable,
-        netWorth: cash + receivable - payable,
-        monthlyIncome: inc,
-        monthlyExpense: exp,
-        savingRate: rate,
-      };
-    }, [wallets, debts, transactions, selectedMonth]);
+    return {
+      totalCash: cash,
+      totalPayable: payable,
+      totalReceivable: receivable,
+      netWorth: cash + receivable - payable,
+      monthlyIncome: cur.income,
+      monthlyExpense: cur.expense,
+      savingRate: cur.savingRate,
+      expenseTrend: getExpenseTrend(cur.expense, prev.expense),
+      savingTrend: getSavingRateTrend(cur.savingRate, prev.savingRate, prev.income > 0),
+    };
+  }, [wallets, debts, transactions, selectedPeriod, startDay]);
+
+  // Simpan snapshot kekayaan bersih bulan berjalan secara otomatis
+  useEffect(() => {
+    if (!walletsQ || !debtsQ) return;
+    const month = getCurrentMonthPrefix();
+    saveNetWorthSnapshot(month, {
+      netWorth,
+      totalCash,
+      totalReceivable,
+      totalPayable,
+    }).catch(() => {});
+  }, [walletsQ, debtsQ, netWorth, totalCash, totalReceivable, totalPayable]);
 
   const budgetSummary = useMemo(() => {
+    const { start, end } = getPeriodRange(selectedPeriod, startDay);
     const spentByCat = {};
     for (const tx of transactions) {
-      if (tx.type === 'expense' && tx.date?.startsWith(selectedMonth) && tx.categoryId) {
+      if (
+        tx.type === 'expense' &&
+        tx.categoryId &&
+        tx.date &&
+        tx.date >= start &&
+        tx.date <= end
+      ) {
         spentByCat[tx.categoryId] = (spentByCat[tx.categoryId] || 0) + (Number(tx.amount) || 0);
       }
+    }
+
+    const budgetMap = {};
+    for (const row of categoryBudgetRows) {
+      budgetMap[Number(row.categoryId)] = Number(row.amount) || 0;
     }
 
     let totalBudget = 0;
@@ -99,7 +174,7 @@ export default function HomePage({
 
     for (const c of categories) {
       if (c.type !== 'expense') continue;
-      const b = Number(c.budget) || 0;
+      const b = budgetMap[c.id] || 0;
       if (b > 0) {
         const s = spentByCat[c.id] || 0;
         totalBudget += b;
@@ -111,12 +186,78 @@ export default function HomePage({
 
     const pct = totalBudget > 0 ? Math.min(100, (totalSpent / totalBudget) * 100) : 0;
     return { totalBudget, totalSpent, overCount, budgetedCount, pct };
-  }, [categories, transactions, selectedMonth]);
+  }, [categories, transactions, selectedPeriod, startDay, categoryBudgetRows]);
+
+  // Pengingat tagihan rutin & hutang
+  const reminders = useMemo(() => {
+    const rec = getRecurringReminders(recurring, todayStr, 7).map((r) => ({
+      key: `rec-${r.item.id}`,
+      kind: 'recurring',
+      name: r.item.name,
+      amount: Number(r.item.amount) || 0,
+      type: r.item.type,
+      daysUntil: r.daysUntil,
+      dueDate: r.dueDate,
+      isPaid: r.isPaid,
+    }));
+    const dbt = getDebtReminders(debts, todayStr, 7).map((d) => ({
+      key: `debt-${d.debt.id}`,
+      kind: 'debt',
+      name: d.debt.person,
+      amount: Math.max(0, d.debt.amount - (d.debt.paidAmount || 0)),
+      type: d.debt.type === 'payable' ? 'expense' : 'income',
+      daysUntil: d.daysUntil,
+      dueDate: d.dueDate,
+      isPaid: false,
+    }));
+    return [...rec, ...dbt].sort((a, b) => a.daysUntil - b.daysUntil);
+  }, [recurring, debts, todayStr]);
+
+  const backupInfo = getBackupAgeInfo(lastBackupSetting?.value);
+
+  // Data grafik kekayaan bersih (6 snapshot terakhir)
+  const netWorthChart = useMemo(() => {
+    const list = snapshots.slice(-6);
+    if (list.length === 0) return null;
+    const values = list.map((s) => Number(s.netWorth) || 0);
+    const minVal = Math.min(...values, 0);
+    const maxVal = Math.max(...values, 0);
+    const span = maxVal - minVal || 1;
+    const W = 300;
+    const H = 96;
+    const padX = 10;
+    const padY = 12;
+    const points = list.map((s, idx) => {
+      const v = Number(s.netWorth) || 0;
+      const x =
+        list.length === 1
+          ? W / 2
+          : padX + (idx * (W - padX * 2)) / (list.length - 1);
+      const y = padY + (1 - (v - minVal) / span) * (H - padY * 2);
+      return { x, y, value: v, month: s.month };
+    });
+    const polyline = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const areaPath = `M ${points[0].x.toFixed(1)} ${(H - padY).toFixed(1)} L ${points
+      .map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(' L ')} L ${points[points.length - 1].x.toFixed(1)} ${(H - padY).toFixed(1)} Z`;
+    const last = values[values.length - 1];
+    const prev = values.length > 1 ? values[values.length - 2] : null;
+    const diff = prev === null ? null : last - prev;
+    const pct = prev !== null && prev !== 0 ? Math.round((diff / Math.abs(prev)) * 100) : null;
+    return { list, points, polyline, areaPath, last, diff, pct };
+  }, [snapshots]);
 
   const activeGoalsCount = goals.filter((g) => g.savedAmount < g.targetAmount).length;
   const recentTx = transactions.slice(0, 5);
   const categoryMap = Object.fromEntries(categories.map((c) => [c.id, c]));
   const walletMap = Object.fromEntries(wallets.map((w) => [w.id, w]));
+
+  const todayMealTotal = todayMeal
+    ? (Number(todayMeal.morning) || 0) +
+      (Number(todayMeal.lunch) || 0) +
+      (Number(todayMeal.dinner) || 0) +
+      (Number(todayMeal.other) || 0)
+    : 0;
 
   const healthLabel =
     monthlyIncome === 0
@@ -137,6 +278,9 @@ export default function HomePage({
       : savingRate >= 0
       ? 'bg-amber-400/30 text-white border-amber-200/50'
       : 'bg-rose-400/30 text-white border-rose-200/50';
+
+  const periodLabel = formatPeriodPickerLabel(selectedPeriod, startDay);
+  const rangeLabel = formatPeriodRangeLabel(selectedPeriod, startDay);
 
   return (
     <div className="space-y-5 pb-4 animate-page">
@@ -226,40 +370,135 @@ export default function HomePage({
         </div>
       </section>
 
-      {/* Ringkasan Pemasukan & Pengeluaran (per bulan) */}
+      {/* Indikator Backup */}
+      <button
+        onClick={onGoSettings}
+        className="w-full glass-card rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:scale-[0.99] transition"
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span
+            className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 border ${TONE_BADGE[backupInfo.tone]}`}
+          >
+            <Cloud className="w-3.5 h-3.5" />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[11px] font-semibold text-slate-900 truncate">
+              {backupInfo.label}
+            </span>
+            <span className="block text-[10px] text-slate-600">
+              Backup JSON rutin agar data aman saat ganti perangkat
+            </span>
+          </span>
+        </span>
+        <span className="text-[11px] font-bold text-violet-600 shrink-0">Backup</span>
+      </button>
+
+      {/* Banner Pengingat Tagihan & Hutang */}
+      {reminders.length > 0 && (
+        <section className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-amber-700 flex items-center gap-1.5">
+              <Bell className="w-4 h-4" /> Pengingat ({reminders.length})
+            </h3>
+            <button
+              onClick={onGoPlan}
+              className="text-[11px] font-bold text-amber-700 underline underline-offset-2"
+            >
+              Lihat Rencana
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            {reminders.slice(0, 3).map((r) => {
+              const overdue = r.daysUntil < 0;
+              const soon = r.daysUntil <= 1;
+              return (
+                <div
+                  key={r.key}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-white/70 border border-amber-200/70 px-3 py-2"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        r.kind === 'debt'
+                          ? 'bg-rose-100 text-rose-600'
+                          : 'bg-violet-100 text-violet-600'
+                      }`}
+                    >
+                      {r.kind === 'debt' ? (
+                        <Handshake className="w-3.5 h-3.5" />
+                      ) : (
+                        <Clock className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold text-slate-900 truncate">
+                        {r.kind === 'debt'
+                          ? `${r.type === 'expense' ? 'Bayar hutang' : 'Tagih piutang'}: ${r.name}`
+                          : `Tagihan rutin: ${r.name}`}
+                      </p>
+                      <p
+                        className={`text-[10px] font-semibold ${
+                          overdue ? 'text-rose-600' : soon ? 'text-amber-700' : 'text-slate-600'
+                        }`}
+                      >
+                        {formatDateShort(r.dueDate)} • {formatDaysUntil(r.daysUntil)}
+                        {r.isPaid ? ' (sudah dibayar)' : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-900 num-tabular shrink-0">
+                    {formatRupiah(r.amount, hideBalance)}
+                  </span>
+                </div>
+              );
+            })}
+            {reminders.length > 3 && (
+              <p className="text-[10px] text-amber-700 font-medium px-1">
+                +{reminders.length - 3} pengingat lainnya di menu Rencana.
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Ringkasan Pemasukan & Pengeluaran (per periode) */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <h3 className="text-sm font-bold text-slate-900 shrink-0">Ringkasan Bulanan</h3>
-            {selectedMonth !== currentMonth && (
+            {selectedPeriod !== currentPeriod && (
               <button
-                onClick={() => setSelectedMonth(currentMonth)}
+                onClick={() => setSelectedPeriod(currentPeriod)}
                 className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 shrink-0"
               >
-                Bulan ini
+                {startDay > 1 ? 'Periode ini' : 'Bulan ini'}
               </button>
             )}
           </div>
           <div className="flex items-center gap-0.5 glass-card rounded-xl p-1 shrink-0">
             <button
-              onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
+              onClick={() => setSelectedPeriod((m) => shiftMonthKey(m, -1))}
               className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
-              aria-label="Bulan sebelumnya"
+              aria-label="Periode sebelumnya"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
             <span className="text-[11px] font-semibold text-slate-900 px-1 min-w-[96px] text-center num-tabular">
-              {formatMonthLabel(selectedMonth)}
+              {periodLabel}
             </span>
             <button
-              onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
+              onClick={() => setSelectedPeriod((m) => shiftMonthKey(m, 1))}
               className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-indigo-50"
-              aria-label="Bulan berikutnya"
+              aria-label="Periode berikutnya"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
+
+        <p className="text-[10px] text-slate-600 font-medium -mt-1 px-0.5">
+          Periode: {rangeLabel}
+        </p>
 
         <div className="grid grid-cols-2 gap-3">
           <div className="glass-card rounded-2xl p-3.5 flex items-center gap-2.5">
@@ -285,6 +524,38 @@ export default function HomePage({
               </p>
             </div>
           </div>
+        </div>
+
+        {/* Indikator Tren */}
+        <div className="flex flex-wrap gap-1.5">
+          <span
+            className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border flex items-center gap-1 ${
+              TONE_BADGE[expenseTrend.tone]
+            }`}
+          >
+            {expenseTrend.direction === 'up' ? (
+              <TrendingUp className="w-3 h-3" />
+            ) : expenseTrend.direction === 'down' ? (
+              <TrendingDown className="w-3 h-3" />
+            ) : (
+              <Minus className="w-3 h-3" />
+            )}
+            {expenseTrend.text}
+          </span>
+          <span
+            className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border flex items-center gap-1 ${
+              TONE_BADGE[savingTrend.tone]
+            }`}
+          >
+            {savingTrend.tone === 'good' ? (
+              <TrendingUp className="w-3 h-3" />
+            ) : savingTrend.tone === 'bad' ? (
+              <TrendingDown className="w-3 h-3" />
+            ) : (
+              <Minus className="w-3 h-3" />
+            )}
+            {savingTrend.text}
+          </span>
         </div>
 
         <button
@@ -317,6 +588,65 @@ export default function HomePage({
             </button>
           );
         })}
+      </section>
+
+      {/* Kartu Quick Input: Input Makan Hari Ini */}
+      <section className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <Utensils className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-slate-900">Input Makan Hari Ini</h3>
+              <p className="text-[11px] text-slate-600 flex items-center gap-1 flex-wrap">
+                {formatDateShort(todayStr)}
+                {todayMeal?.syncEnabled ? (
+                  <span className="inline-flex items-center gap-0.5 text-emerald-700 font-semibold">
+                    <Link2 className="w-3 h-3" /> Tersinkron ke dompet
+                  </span>
+                ) : (
+                  <span className="text-slate-600">• Belum tersinkron</span>
+                )}
+              </p>
+            </div>
+          </div>
+          <span className="text-sm font-extrabold text-slate-900 num-tabular shrink-0">
+            {formatRupiah(todayMealTotal, hideBalance)}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-4 gap-1.5 text-center">
+          {[
+            { label: 'Pagi', val: todayMeal?.morning || 0, color: 'text-amber-700' },
+            { label: 'Siang', val: todayMeal?.lunch || 0, color: 'text-cyan-700' },
+            { label: 'Malam', val: todayMeal?.dinner || 0, color: 'text-violet-700' },
+            { label: 'Lain', val: todayMeal?.other || 0, color: 'text-pink-700' },
+          ].map((slot) => (
+            <div key={slot.label} className="bg-indigo-50/60 rounded-xl py-1.5 px-1">
+              <p className={`text-[10px] font-semibold ${slot.color}`}>{slot.label}</p>
+              <p className="text-[11px] font-bold text-slate-900 num-tabular truncate">
+                {slot.val ? formatRupiah(slot.val, hideBalance) : '-'}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex gap-2">
+          <button
+            onClick={() => setMealModalDate(todayStr)}
+            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.99] transition"
+          >
+            <Plus className="w-4 h-4" strokeWidth={2.5} />
+            {todayMeal ? 'Ubah Makan Hari Ini' : 'Catat Makan Hari Ini'}
+          </button>
+          <button
+            onClick={onGoMeals}
+            className="px-3.5 py-2.5 rounded-xl bg-indigo-50 text-violet-700 text-xs font-bold active:scale-95 transition"
+          >
+            Detail
+          </button>
+        </div>
       </section>
 
       {/* Carousel Kartu ATM & Dompet */}
@@ -353,7 +683,7 @@ export default function HomePage({
         </div>
       </section>
 
-      {/* Ringkasan Alokasi Anggaran Bulan Ini */}
+      {/* Ringkasan Alokasi Anggaran Periode */}
       <section>
         <button
           onClick={onGoBudget || onGoPlan}
@@ -377,7 +707,7 @@ export default function HomePage({
             )}
           </div>
           <p className="text-[11px] text-slate-600 font-medium -mt-1">
-            Anggaran bulan {formatMonthLabel(selectedMonth)}
+            Anggaran periode {rangeLabel}
           </p>
 
           {budgetSummary.totalBudget > 0 ? (
@@ -405,10 +735,100 @@ export default function HomePage({
             </>
           ) : (
             <p className="text-xs text-slate-600">
-              Belum ada alokasi bulanan. Ketuk untuk mengatur budget tiap kategori.
+              Belum ada alokasi untuk periode ini. Ketuk untuk mengatur budget tiap kategori.
             </p>
           )}
         </button>
+      </section>
+
+      {/* Grafik Tren Kekayaan Bersih */}
+      <section className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Tren Kekayaan Bersih</h3>
+            <p className="text-[11px] text-slate-600">
+              Snapshot otomatis tiap bulan (kas + piutang − hutang)
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="text-sm font-extrabold text-slate-900 num-tabular">
+              {formatRupiah(netWorth, hideBalance)}
+            </p>
+            {netWorthChart?.diff !== null && netWorthChart?.diff !== undefined && (
+              <span
+                className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border mt-1 ${
+                  netWorthChart.diff >= 0 ? TONE_BADGE.good : TONE_BADGE.bad
+                }`}
+              >
+                {netWorthChart.diff >= 0 ? (
+                  <TrendingUp className="w-3 h-3" />
+                ) : (
+                  <TrendingDown className="w-3 h-3" />
+                )}
+                {netWorthChart.diff >= 0 ? '+' : '-'}
+                {formatRupiah(Math.abs(netWorthChart.diff), hideBalance)}
+                {netWorthChart.pct !== null ? ` (${netWorthChart.pct >= 0 ? '+' : ''}${netWorthChart.pct}%)` : ''}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {netWorthChart ? (
+          <>
+            <div className="w-full">
+              <svg viewBox="0 0 300 96" className="w-full h-24 overflow-visible" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="netWorthFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#7c5cff" stopOpacity="0.35" />
+                    <stop offset="100%" stopColor="#7c5cff" stopOpacity="0.02" />
+                  </linearGradient>
+                </defs>
+                <path d={netWorthChart.areaPath} fill="url(#netWorthFill)" />
+                <polyline
+                  points={netWorthChart.polyline}
+                  fill="none"
+                  stroke="#6d4aff"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+                {netWorthChart.points.map((p) => (
+                  <circle
+                    key={p.month}
+                    cx={p.x}
+                    cy={p.y}
+                    r="3"
+                    fill="#ffffff"
+                    stroke="#6d4aff"
+                    strokeWidth="2"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+              </svg>
+            </div>
+            <div className="flex justify-between gap-1">
+              {netWorthChart.list.map((s) => (
+                <div key={s.month} className="text-center flex-1 min-w-0">
+                  <p className="text-[10px] font-semibold text-slate-600 capitalize truncate">
+                    {formatMonthLabel(s.month).replace(/\s+\d{4}$/, '')}
+                  </p>
+                  <p className="text-[9px] text-slate-600 num-tabular truncate">
+                    {formatRupiah(s.netWorth, hideBalance)}
+                  </p>
+                </div>
+              ))}
+            </div>
+            {netWorthChart.list.length === 1 && (
+              <p className="text-[10px] text-slate-600 flex items-center gap-1">
+                <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                Snapshot bulan ini tersimpan. Grafik pertumbuhan akan terisi bulan berikutnya.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-xs text-slate-600">Belum ada snapshot kekayaan bersih.</p>
+        )}
       </section>
 
       {/* Ringkasan Mini Hutang & Target */}
@@ -496,6 +916,7 @@ export default function HomePage({
                       </p>
                       <p className="text-xs text-slate-600 truncate">
                         {formatDateShort(tx.date)} • {tx.note || fromWallet?.name}
+                        {tx.systemTag === 'dailyMeal' ? ' • Makan harian' : ''}
                       </p>
                     </div>
                   </div>
@@ -528,6 +949,15 @@ export default function HomePage({
           onQuickAdd('income');
         }}
       />
+
+      {mealModalDate && (
+        <MealDayModal
+          date={mealModalDate}
+          initialMeal={mealModalDate === todayStr ? todayMeal || null : null}
+          dayInfo={getDayInfo(mealModalDate)}
+          onClose={() => setMealModalDate(null)}
+        />
+      )}
     </div>
   );
 }

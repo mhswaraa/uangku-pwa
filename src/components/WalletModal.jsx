@@ -77,25 +77,49 @@ export default function WalletModal({ isOpen, onClose, wallet, onAddIncome }) {
 
   const handleDelete = async () => {
     if (!wallet) return;
+    setError('');
     const totalWallets = await db.wallets.count();
     if (totalWallets <= 1) {
       setError('Minimal harus tersisa 1 dompet.');
       return;
     }
-    const usedCount = await db.transactions
+    const usedTx = await db.transactions
       .filter((t) => t.walletId === wallet.id || t.toWalletId === wallet.id)
       .count();
-    if (usedCount > 0) {
-      setError(`Tidak bisa dihapus karena masih dipakai di ${usedCount} transaksi.`);
+    const usedRecurring = await db.recurring
+      .filter((r) => Number(r.walletId) === Number(wallet.id))
+      .count();
+    const usedMeals = await db.dailyMeals
+      .filter((m) => Number(m.walletId) === Number(wallet.id) && m.syncEnabled)
+      .count();
+
+    const reasons = [];
+    if (usedTx > 0) reasons.push(`${usedTx} transaksi`);
+    if (usedRecurring > 0) reasons.push(`${usedRecurring} tagihan rutin`);
+    if (usedMeals > 0) reasons.push(`${usedMeals} catatan makan tersinkron`);
+
+    if (reasons.length > 0) {
+      setError(
+        `Tidak bisa dihapus karena masih dipakai di ${reasons.join(', ')}. Pindahkan atau hapus referensinya terlebih dahulu.`
+      );
       return;
     }
+
+    const currentWallet = await db.wallets.get(wallet.id);
+    if (currentWallet && Number(currentWallet.balance) !== 0) {
+      setError(
+        `Saldo dompet masih ${formatRupiah(currentWallet.balance)}. Transfer atau kosongkan saldo terlebih dahulu sebelum menghapus.`
+      );
+      return;
+    }
+
     await db.wallets.delete(wallet.id);
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end justify-center">
-      <div className="w-full max-w-md bg-white rounded-t-3xl border-t border-indigo-100 max-h-[90vh] flex flex-col animate-sheet">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-end md:items-center justify-center">
+      <div className="w-full max-w-md bg-white rounded-t-3xl md:rounded-3xl border-t md:border border-indigo-100 max-h-[90vh] flex flex-col animate-sheet">
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
           <h2 className="text-base font-bold text-slate-900">
             {isEdit ? 'Edit Kartu / Dompet' : 'Tambah Kartu ATM / Dompet'}
