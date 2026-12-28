@@ -29,6 +29,7 @@ export default function App() {
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
   const [defaultTxType, setDefaultTxType] = useState('expense');
+  const [txStartScan, setTxStartScan] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(false);
 
   const savedPin = useLiveQuery(async () => {
@@ -68,14 +69,18 @@ export default function App() {
     return <PinLock correctPin={savedPin} onUnlock={() => setIsUnlocked(true)} />;
   }
 
-  const openAddTx = (type = 'expense') => {
+  const openAddTx = (type = 'expense', options = {}) => {
     setEditingTx(null);
     setDefaultTxType(type);
+    setTxStartScan(Boolean(options.scan));
     setIsTxModalOpen(true);
   };
 
+  const openScanTx = () => openAddTx('expense', { scan: true });
+
   const openEditTx = (tx) => {
     setEditingTx(tx);
+    setTxStartScan(false);
     setIsTxModalOpen(true);
   };
 
@@ -145,6 +150,7 @@ export default function App() {
               onGoStats={() => setActiveTab('stats')}
               onGoSettings={() => setActiveTab('settings')}
               onQuickAdd={openAddTx}
+              onQuickScan={openScanTx}
               onEditTx={openEditTx}
             />
           )}
@@ -177,9 +183,11 @@ export default function App() {
         onClose={() => {
           setIsTxModalOpen(false);
           setEditingTx(null);
+          setTxStartScan(false);
         }}
         editingTx={editingTx}
         defaultType={defaultTxType}
+        startWithScan={txStartScan}
       />
     </div>
   );

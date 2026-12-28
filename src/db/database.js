@@ -93,6 +93,10 @@ export const DEFAULT_SETTINGS = [
   { key: 'theme', value: 'light' },
   { key: 'paydayDay', value: 1 },
   { key: 'lastBackupAt', value: '' },
+  { key: 'receiptAiEnabled', value: false },
+  { key: 'receiptAiProvider', value: 'gemini' },
+  { key: 'receiptAiKey', value: '' },
+  { key: 'receiptAiModel', value: 'gemini-2.5-flash' },
 ];
 
 export async function seedDefaultWalletsAndCategories() {

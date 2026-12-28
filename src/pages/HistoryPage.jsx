@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Search, ChevronLeft, ChevronRight, Trash2, Pencil, ArrowLeftRight,
   X, ReceiptText, SlidersHorizontal, CalendarDays, RotateCcw, Flame,
+  Sparkles, ScanLine, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { db, deleteTransaction } from '../db/database';
 import { formatRupiah, formatDateShort, getIcon } from '../utils/format';
@@ -26,6 +27,10 @@ const WEEKDAY_SHORT = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
 function ReceiptViewer({ receipt, onClose }) {
   const [url, setUrl] = useState('');
+  const [showRaw, setShowRaw] = useState(false);
+  const scan = receipt?.scan || null;
+  const items = Array.isArray(scan?.items) ? scan.items : [];
+  const rawText = String(scan?.rawText || '').trim();
 
   useEffect(() => {
     if (!receipt?.blob) return undefined;
@@ -34,19 +39,41 @@ function ReceiptViewer({ receipt, onClose }) {
     return () => URL.revokeObjectURL(objectUrl);
   }, [receipt]);
 
+  const fmtQty = (qty) => {
+    const n = Number(qty) || 0;
+    return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000).replace('.', ',');
+  };
+
+  const scanDateLabel = scan?.date
+    ? new Date(`${scan.date}T00:00:00`).toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+    : '';
+
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white rounded-3xl border border-indigo-100 p-4 space-y-3 max-h-[90vh] flex flex-col animate-sheet"
+        className="w-full max-w-md bg-white rounded-3xl border border-indigo-100 flex flex-col max-h-[90vh] animate-sheet overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 p-4 pb-3 shrink-0">
           <div className="min-w-0">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <ReceiptText className="w-4 h-4 text-violet-600" /> Foto Struk
+              {scan ? (
+                <>
+                  <ReceiptText className="w-4 h-4 text-violet-600" /> Struk Belanja
+                </>
+              ) : (
+                <>
+                  <ReceiptText className="w-4 h-4 text-violet-600" /> Foto Struk
+                </>
+              )}
             </h3>
             <p className="text-[11px] text-slate-600 truncate">
               {receipt?.name || 'struk.webp'}
@@ -61,12 +88,139 @@ function ReceiptViewer({ receipt, onClose }) {
             <X className="w-5 h-5" />
           </button>
         </div>
-        <div className="rounded-2xl overflow-hidden border border-indigo-100 bg-slate-50 flex items-center justify-center min-h-[160px]">
-          {url ? (
-            <img src={url} alt="Foto struk" className="w-full max-h-[62vh] object-contain" />
-          ) : (
-            <p className="text-xs text-slate-600 py-10">Memuat gambar...</p>
+
+        <div className="overflow-y-auto px-4 pb-4 space-y-3">
+          {scan && (
+            <div className="rounded-2xl bg-slate-50 border border-indigo-100 p-3 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 truncate">
+                    {scan.merchant || 'Struk Belanja'}
+                  </p>
+                  <p className="text-[10px] text-slate-600">
+                    {scanDateLabel || 'Tanggal tidak tercatat'}
+                  </p>
+                </div>
+                <span
+                  className={`text-[9px] font-bold px-2 py-0.5 rounded-full border shrink-0 flex items-center gap-1 ${
+                    scan.source === 'ai'
+                      ? 'bg-violet-50 border-violet-200 text-violet-700'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}
+                >
+                  {scan.source === 'ai' ? (
+                    <>
+                      <Sparkles className="w-2.5 h-2.5" /> AI Vision
+                    </>
+                  ) : (
+                    <>
+                      <ScanLine className="w-2.5 h-2.5" /> OCR Offline
+                    </>
+                  )}
+                </span>
+              </div>
+
+              {items.length > 0 && (
+                <div className="rounded-xl bg-white border border-indigo-100 p-2.5 space-y-2">
+                  {items.map((it, idx) => (
+                    <div key={idx} className="flex items-start justify-between gap-2 text-[11px]">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 break-words">
+                          {it.name || 'Barang'}
+                        </p>
+                        <p className="text-[9px] text-slate-600 num-tabular">
+                          {fmtQty(it.qty)} × {formatRupiah(Number(it.unitPrice) || 0)}
+                        </p>
+                      </div>
+                      <span className="font-bold text-slate-900 num-tabular shrink-0">
+                        {formatRupiah(Number(it.price) || 0)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-1 text-[10px]">
+                {Number(scan.subtotal) > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Subtotal</span>
+                    <span className="num-tabular">{formatRupiah(Number(scan.subtotal) || 0)}</span>
+                  </div>
+                )}
+                {Number(scan.discount) > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Diskon</span>
+                    <span className="num-tabular">-{formatRupiah(Number(scan.discount) || 0)}</span>
+                  </div>
+                )}
+                {Number(scan.tax) > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Pajak / PPN</span>
+                    <span className="num-tabular">{formatRupiah(Number(scan.tax) || 0)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-xs font-bold text-slate-900 pt-1 border-t border-indigo-100">
+                  <span>Total</span>
+                  <span className="num-tabular">{formatRupiah(Number(scan.total) || 0)}</span>
+                </div>
+                {Number(scan.cash) > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Tunai / Dibayar</span>
+                    <span className="num-tabular">{formatRupiah(Number(scan.cash) || 0)}</span>
+                  </div>
+                )}
+                {Number(scan.change) > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Kembalian</span>
+                    <span className="num-tabular">{formatRupiah(Number(scan.change) || 0)}</span>
+                  </div>
+                )}
+                {scan.confidence !== null && scan.confidence !== undefined && (
+                  <div className="flex justify-between text-slate-500">
+                    <span>Perkiraan akurasi</span>
+                    <span className="num-tabular">{Math.round(Number(scan.confidence))}%</span>
+                  </div>
+                )}
+              </div>
+
+              {rawText && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowRaw((v) => !v)}
+                    className="w-full py-1.5 rounded-lg bg-white border border-indigo-100 text-[10px] font-semibold text-violet-600 flex items-center justify-center gap-1"
+                  >
+                    {showRaw ? (
+                      <>
+                        <ChevronUp className="w-3 h-3" /> Sembunyikan Teks OCR
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-3 h-3" /> Lihat Teks OCR
+                      </>
+                    )}
+                  </button>
+                  {showRaw && (
+                    <pre className="mt-1.5 max-h-40 overflow-auto rounded-lg bg-white border border-indigo-100 p-2 text-[9px] leading-relaxed text-slate-700 whitespace-pre-wrap break-words font-mono">
+                      {rawText}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </div>
           )}
+
+          <div className="rounded-2xl overflow-hidden border border-indigo-100 bg-slate-50 flex items-center justify-center min-h-[140px]">
+            {url ? (
+              <img
+                src={url}
+                alt="Foto struk"
+                className={`w-full object-contain ${scan ? 'max-h-[38vh]' : 'max-h-[62vh]'}`}
+              />
+            ) : (
+              <p className="text-xs text-slate-600 py-10">Memuat gambar...</p>
+            )}
+          </div>
         </div>
       </div>
     </div>

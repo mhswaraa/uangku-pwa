@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ShieldCheck, Download, Upload, Lock, Plus, Trash2, CheckCircle2, AlertCircle,
   Moon, Sun, CalendarDays, FileSpreadsheet, FileText, Cloud, ChevronLeft, ChevronRight,
+  Sparkles, Eye, EyeOff, Wifi, WifiOff, ScanLine,
 } from 'lucide-react';
 import {
   db, DEFAULT_SETTINGS, seedDefaultWalletsAndCategories, deleteTransaction, setCategoryBudget,
@@ -18,6 +19,7 @@ import {
   downloadBlob, buildTransactionsCsv, buildMealsCsv, buildCashFlowPdf,
 } from '../utils/export';
 import { blobToDataUrl, dataUrlToBlob } from '../utils/image';
+import { AI_SETTING_KEYS, AI_PROVIDERS, getProviderInfo } from '../utils/receiptAI';
 
 // Label ramah untuk setiap tabel IndexedDB
 const TABLE_LABELS = {
@@ -153,6 +155,10 @@ export default function SettingsPage({ onLockNow }) {
   const themeSetting = useLiveQuery(() => db.settings.get('theme'));
   const paydaySetting = useLiveQuery(() => db.settings.get('paydayDay'));
   const lastBackupSetting = useLiveQuery(() => db.settings.get('lastBackupAt'));
+  const aiEnabledSetting = useLiveQuery(() => db.settings.get(AI_SETTING_KEYS.enabled));
+  const aiProviderSetting = useLiveQuery(() => db.settings.get(AI_SETTING_KEYS.provider));
+  const aiKeySetting = useLiveQuery(() => db.settings.get(AI_SETTING_KEYS.apiKey));
+  const aiModelSetting = useLiveQuery(() => db.settings.get(AI_SETTING_KEYS.model));
 
   const categories = useLiveQuery(() => db.categories.toArray()) || [];
   const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
@@ -177,6 +183,12 @@ export default function SettingsPage({ onLockNow }) {
   const savedPayday = normalizeStartDay(paydaySetting?.value ?? 1);
   const backupInfo = getBackupAgeInfo(lastBackupSetting?.value);
 
+  const savedAiEnabled = aiEnabledSetting?.value === true;
+  const savedAiProvider = aiProviderSetting?.value === 'openai' ? 'openai' : 'gemini';
+  const savedAiKey = String(aiKeySetting?.value || '');
+  const savedAiModel =
+    String(aiModelSetting?.value || '').trim() || getProviderInfo(savedAiProvider).defaultModel;
+
   const [pinInput, setPinInput] = useState('');
   const [newCatName, setNewCatName] = useState('');
   const [newCatType, setNewCatType] = useState('expense');
@@ -190,10 +202,40 @@ export default function SettingsPage({ onLockNow }) {
   const [confirmResetAll, setConfirmResetAll] = useState(false);
   const fileInputRef = useRef(null);
 
+  // State form AI Vision: draft null = ikuti nilai tersimpan di IndexedDB
+  const [aiDraft, setAiDraft] = useState(null);
+  const [showAiKey, setShowAiKey] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  );
+  const aiEnabledInput = aiDraft?.enabled ?? savedAiEnabled;
+  const aiProviderInput = aiDraft?.provider ?? savedAiProvider;
+  const aiKeyInput = aiDraft?.apiKey ?? savedAiKey;
+  const aiModelInput = aiDraft?.model ?? savedAiModel;
+  const updateAiDraft = (patch) =>
+    setAiDraft((prev) => ({
+      enabled: prev?.enabled ?? savedAiEnabled,
+      provider: prev?.provider ?? savedAiProvider,
+      apiKey: prev?.apiKey ?? savedAiKey,
+      model: prev?.model ?? savedAiModel,
+      ...patch,
+    }));
+
   // Sinkronkan input tanggal awal buku saat data live query siap / berubah
   useEffect(() => {
     setPaydayInput(String(savedPayday));
   }, [savedPayday]);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // Saat tanggal awal buku berubah, sesuaikan periode laporan ke periode berjalan
   useEffect(() => {
@@ -228,6 +270,49 @@ export default function SettingsPage({ onLockNow }) {
       // abaikan
     }
     notify('ok', next === 'dark' ? 'Mode gelap diaktifkan.' : 'Mode terang diaktifkan.');
+  };
+
+  // ==========================================
+  // SCAN STRUK & AI VISION (OPSIONAL)
+  // ==========================================
+  const handleAiProviderChange = (nextProvider) => {
+    const provider = nextProvider === 'openai' ? 'openai' : 'gemini';
+    updateAiDraft({ provider, model: getProviderInfo(provider).defaultModel });
+  };
+
+  const handleSaveAi = async (e) => {
+    e.preventDefault();
+    const provider = aiProviderInput === 'openai' ? 'openai' : 'gemini';
+    const info = getProviderInfo(provider);
+    const key = aiKeyInput.trim();
+    const model = aiModelInput.trim() || info.defaultModel;
+
+    if (aiEnabledInput && !key) {
+      notify(
+        'err',
+        'Isi API key terlebih dahulu atau matikan AI Vision. Scan struk tetap bisa memakai OCR offline.'
+      );
+      return;
+    }
+
+    await db.settings.bulkPut([
+      { key: AI_SETTING_KEYS.enabled, value: Boolean(aiEnabledInput) },
+      { key: AI_SETTING_KEYS.provider, value: provider },
+      { key: AI_SETTING_KEYS.apiKey, value: key },
+      { key: AI_SETTING_KEYS.model, value: model },
+    ]);
+    setAiDraft({
+      enabled: Boolean(aiEnabledInput),
+      provider,
+      apiKey: key,
+      model,
+    });
+    notify(
+      'ok',
+      aiEnabledInput
+        ? `AI Vision aktif (${info.label} • ${model}). Saat online, scan struk memakai AI; jika gagal otomatis beralih ke OCR offline.`
+        : 'AI Vision dinonaktifkan. Scan struk tetap memakai OCR offline.'
+    );
   };
 
   // ==========================================
@@ -541,6 +626,7 @@ export default function SettingsPage({ onLockNow }) {
         (sum, name) => sum + (prepared[name]?.length || 0),
         0
       );
+      setAiDraft(null);
       notify('ok', `Data backup berhasil dipulihkan (${restored} data).`);
     } catch (err) {
       notify('err', err.message || 'Gagal membaca file backup.');
@@ -564,8 +650,8 @@ export default function SettingsPage({ onLockNow }) {
 
   const handleResetAll = async () => {
     try {
-      // Pertahankan PIN, tema, & tanggal awal buku
-      const keepKeys = ['pin', 'theme', 'paydayDay'];
+      // Pertahankan PIN, tema, tanggal awal buku, & pengaturan AI Vision
+      const keepKeys = ['pin', 'theme', 'paydayDay', ...Object.values(AI_SETTING_KEYS)];
       const kept = {};
       for (const key of keepKeys) {
         const row = await db.settings.get(key);
@@ -589,7 +675,7 @@ export default function SettingsPage({ onLockNow }) {
       setConfirmResetKey(null);
       notify(
         'ok',
-        'Semua data berhasil direset ke kondisi awal. Dompet & kategori default telah dibuat ulang (PIN, tema, dan tanggal awal buku dipertahankan).'
+        'Semua data berhasil direset ke kondisi awal. Dompet & kategori default telah dibuat ulang (PIN, tema, tanggal awal buku, dan pengaturan AI Vision dipertahankan).'
       );
     } catch (err) {
       notify('err', err.message || 'Gagal mereset semua data.');
@@ -605,6 +691,8 @@ export default function SettingsPage({ onLockNow }) {
     reportMode === 'monthly'
       ? formatPeriodRangeLabel(reportPeriod, savedPayday)
       : `12 periode bulanan mulai Januari s/d Desember ${reportYear}`;
+
+  const aiProviderInfo = getProviderInfo(aiProviderInput);
 
   return (
     <div className="space-y-5 pb-4 animate-page">
@@ -718,6 +806,144 @@ export default function SettingsPage({ onLockNow }) {
             </span>
             {savedPayday !== 1 && previewDay === savedPayday ? ' • sedang aktif' : ''}
           </p>
+        </form>
+      </section>
+
+      {/* Bagian 0b: Scan Struk & AI Vision (Opsional) */}
+      <section className="rounded-2xl bg-white border border-indigo-100 p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-slate-900">Scan Struk & AI Vision</h2>
+              <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                Ambil foto struk belanja dari tombol <span className="font-semibold">Scan Struk</span>,
+                lalu nama toko, rincian barang, dan total terisi otomatis. OCR offline sudah aktif tanpa
+                internet; AI Vision hanya penguat opsional saat online.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+              savedAiEnabled && savedAiKey
+                ? 'bg-violet-100 text-violet-700'
+                : 'bg-indigo-50 text-slate-600'
+            }`}
+          >
+            {savedAiEnabled && savedAiKey ? 'AKTIF' : 'NONAKTIF'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full border bg-emerald-50 border-emerald-200 text-emerald-700 flex items-center gap-1">
+            <ScanLine className="w-3 h-3" /> OCR Offline selalu aktif
+          </span>
+          <span
+            className={`text-[10px] font-semibold px-2.5 py-1 rounded-full border flex items-center gap-1 ${
+              isOnline
+                ? 'bg-sky-50 border-sky-200 text-sky-700'
+                : 'bg-amber-50 border-amber-200 text-amber-700'
+            }`}
+          >
+            {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+            {isOnline ? 'Online' : 'Offline'}
+          </span>
+        </div>
+
+        <form onSubmit={handleSaveAi} className="rounded-2xl bg-slate-50 border border-indigo-100 p-3 space-y-3">
+          <button
+            type="button"
+            onClick={() => updateAiDraft({ enabled: !aiEnabledInput })}
+            className="w-full flex items-center justify-between gap-3 text-left"
+          >
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-slate-900">Gunakan AI Vision saat online</span>
+              <span className="block text-[10px] text-slate-600 mt-0.5 leading-relaxed">
+                Jika mati, sedang offline, atau AI gagal/limit, scan otomatis beralih ke OCR offline.
+              </span>
+            </span>
+            <span
+              className={`w-11 h-6 rounded-full p-0.5 transition flex items-center shrink-0 ${
+                aiEnabledInput ? 'bg-violet-600 justify-end' : 'bg-slate-300 justify-start'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow" />
+            </span>
+          </button>
+
+          <div>
+            <label className="text-[10px] font-semibold text-slate-600 block mb-1">
+              Penyedia AI Vision
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white border border-indigo-100">
+              {AI_PROVIDERS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handleAiProviderChange(p.id)}
+                  className={`py-1.5 rounded-lg text-xs font-bold transition ${
+                    aiProviderInput === p.id
+                      ? 'bg-violet-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] font-semibold text-slate-600 block mb-1">
+              Model
+            </label>
+            <input
+              type="text"
+              value={aiModelInput}
+              onChange={(e) => updateAiDraft({ model: e.target.value })}
+              placeholder={aiProviderInfo.defaultModel}
+              className="w-full rounded-xl bg-white border border-indigo-100 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-violet-500"
+            />
+            <p className="text-[10px] text-slate-600 mt-1">{aiProviderInfo.modelHint}</p>
+          </div>
+
+          <div>
+            <label className="text-[10px] font-semibold text-slate-600 block mb-1">
+              API Key
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                type={showAiKey ? 'text' : 'password'}
+                value={aiKeyInput}
+                onChange={(e) => updateAiDraft({ apiKey: e.target.value })}
+                placeholder={aiProviderInfo.keyHint}
+                autoComplete="off"
+                spellCheck={false}
+                className="flex-1 min-w-0 rounded-xl bg-white border border-indigo-100 px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-violet-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowAiKey((v) => !v)}
+                className="px-2.5 rounded-xl bg-white border border-indigo-100 text-slate-600 hover:text-slate-900 shrink-0"
+                aria-label={showAiKey ? 'Sembunyikan API key' : 'Lihat API key'}
+              >
+                {showAiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <p className="text-[10px] text-slate-600 mt-1 leading-relaxed">
+              API key hanya disimpan lokal di perangkat ini (IndexedDB) dan dikirim langsung ke
+              penyedia AI saat Anda menekan Scan Struk. Tidak pernah dikirim ke server lain.
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-2.5 rounded-xl bg-violet-600 text-white text-xs font-bold active:scale-[0.99] transition"
+          >
+            Simpan Pengaturan AI
+          </button>
         </form>
       </section>
 

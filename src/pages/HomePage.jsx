@@ -4,7 +4,7 @@ import {
   Eye, EyeOff, Settings, ArrowDownLeft, ArrowUpRight,
   ArrowLeftRight, Plus, Target, Handshake, Sparkles, PieChart, AlertTriangle, Wallet,
   ChevronLeft, ChevronRight, Utensils, Bell, Cloud, TrendingUp, TrendingDown, Minus,
-  Link2, Clock, CheckCircle2,
+  Link2, Clock, CheckCircle2, ScanLine,
 } from 'lucide-react';
 import { db, saveNetWorthSnapshot } from '../db/database';
 import {
@@ -50,6 +50,7 @@ export default function HomePage({
   onGoStats,
   onGoSettings,
   onQuickAdd,
+  onQuickScan,
   onEditTx,
 }) {
   const walletsQ = useLiveQuery(() => db.wallets.toArray());
@@ -589,6 +590,24 @@ export default function HomePage({
           );
         })}
       </section>
+
+      {/* Aksi Cepat: Scan Struk Belanja */}
+      <button
+        type="button"
+        onClick={onQuickScan || (() => onQuickAdd('expense'))}
+        className="w-full rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white p-3.5 shadow-lg shadow-violet-500/20 flex items-center gap-3 text-left active:scale-[0.99] transition"
+      >
+        <span className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+          <ScanLine className="w-5 h-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-bold">Scan Struk Belanja</span>
+          <span className="block text-[11px] text-indigo-100/90 mt-0.5 leading-snug">
+            Foto struk → rincian barang & total terisi otomatis (bisa offline)
+          </span>
+        </span>
+        <ArrowUpRight className="w-4 h-4 text-indigo-100 shrink-0" />
+      </button>
 
       {/* Kartu Quick Input: Input Makan Hari Ini */}
       <section className="glass-card rounded-2xl p-4 space-y-3">

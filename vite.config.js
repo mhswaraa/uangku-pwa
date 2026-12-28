@@ -12,7 +12,15 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['pwa-192x192.png', 'pwa-512x512.png'],
+      includeAssets: [
+        'pwa-192x192.png',
+        'pwa-512x512.png',
+        'ocr/lang/ind.traineddata.gz',
+      ],
+      workbox: {
+        // Core OCR self-hosted ~3.9 MB agar scan struk tetap jalan offline
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+      },
       manifest: {
         name: 'UangKu - Keuangan Pribadi',
         short_name: 'UangKu',
