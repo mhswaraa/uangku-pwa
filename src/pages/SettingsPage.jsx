@@ -1,9 +1,9 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ShieldCheck, Download, Upload, Lock, Plus, Trash2, CheckCircle2, AlertCircle,
   Moon, Sun, CalendarDays, FileSpreadsheet, FileText, Cloud, ChevronLeft, ChevronRight,
-  Sparkles, Eye, EyeOff, Wifi, WifiOff, ScanLine,
+  Sparkles, Eye, EyeOff, Wifi, WifiOff, ScanLine, TrendingUp,
 } from 'lucide-react';
 import {
   db, DEFAULT_SETTINGS, seedDefaultWalletsAndCategories, deleteTransaction, setCategoryBudget,
@@ -16,8 +16,9 @@ import {
   getPeriodTotals, getYearTotals, isDateInYearPeriod, MONTH_NAMES, getBackupAgeInfo,
 } from '../utils/analytics';
 import {
-  downloadBlob, buildTransactionsCsv, buildMealsCsv, buildCashFlowPdf,
+  downloadBlob, buildTransactionsCsv, buildMealsCsv, buildPriceHistoryCsv, buildCashFlowPdf,
 } from '../utils/export';
+import { calcPersonalInflation } from '../utils/priceAnalytics';
 import { blobToDataUrl, dataUrlToBlob } from '../utils/image';
 import { AI_SETTING_KEYS, AI_PROVIDERS, getProviderInfo } from '../utils/receiptAI';
 
@@ -37,6 +38,9 @@ const TABLE_LABELS = {
   goalTopups: 'Riwayat Setoran Target',
   netWorthSnapshots: 'Snapshot Kekayaan Bersih',
   receipts: 'Foto Struk',
+  items: 'Master Barang & Jasa',
+  budgetItems: 'Barang per Anggaran',
+  priceRecords: 'Riwayat Harga',
 };
 
 // Modul reset selektif
@@ -45,12 +49,13 @@ const RESET_MODULES = [
     key: 'transactions',
     label: 'Transaksi & Saldo',
     tables: ['transactions', 'receipts', 'netWorthSnapshots'],
-    desc: 'Menghapus semua transaksi, foto struk, snapshot kekayaan bersih, mereset saldo dompet ke Rp 0, serta menghapus status sinkron makan harian & status lunas tagihan rutin.',
+    desc: 'Menghapus semua transaksi, foto struk, riwayat harga yang tertaut transaksi, snapshot kekayaan bersih, mereset saldo dompet ke Rp 0, serta menghapus status sinkron makan harian & status lunas tagihan rutin.',
     run: async () => {
       await db.transaction(
         'rw',
         db.transactions,
         db.receipts,
+        db.priceRecords,
         db.wallets,
         db.netWorthSnapshots,
         db.dailyMeals,
@@ -58,6 +63,7 @@ const RESET_MODULES = [
         async () => {
           await db.transactions.clear();
           await db.receipts.clear();
+          await db.priceRecords.filter((r) => r.txId !== null && r.txId !== undefined).delete();
           await db.netWorthSnapshots.clear();
           const allWallets = await db.wallets.toArray();
           for (const w of allWallets) {
@@ -88,12 +94,27 @@ const RESET_MODULES = [
   {
     key: 'categoryBudgets',
     label: 'Anggaran Kategori per Periode',
-    tables: ['categoryBudgets'],
-    desc: 'Menghapus semua alokasi anggaran kategori di seluruh periode (riwayat anggaran bulan lalu ikut terhapus).',
+    tables: ['categoryBudgets', 'budgetItems'],
+    desc: 'Menghapus semua alokasi anggaran kategori dan daftar barang per anggaran di seluruh periode (master barang dan riwayat harga tetap utuh).',
     run: async () => {
-      await db.transaction('rw', db.categoryBudgets, db.categories, async () => {
+      await db.transaction('rw', db.categoryBudgets, db.budgetItems, db.categories, async () => {
         await db.categoryBudgets.clear();
+        await db.budgetItems.clear();
         await db.categories.toCollection().modify({ budget: 0 });
+      });
+    },
+  },
+  {
+    key: 'priceMonitor',
+    label: 'Master Barang & Riwayat Harga',
+    tables: ['items', 'budgetItems', 'priceRecords'],
+    desc: 'Menghapus seluruh master barang/jasa, daftar barang per anggaran, dan riwayat catatan harga. Transaksi dan foto struk tetap ada.',
+    run: async () => {
+      await db.transaction('rw', db.items, db.budgetItems, db.priceRecords, db.recurring, async () => {
+        await db.items.clear();
+        await db.budgetItems.clear();
+        await db.priceRecords.clear();
+        await db.recurring.toCollection().modify({ itemId: null });
       });
     },
   },
@@ -143,7 +164,7 @@ const RESET_MODULES = [
     key: 'receipts',
     label: 'Foto Struk',
     tables: ['receipts'],
-    desc: 'Menghapus semua lampiran foto struk yang tersimpan offline (transaksi tetap ada).',
+    desc: 'Menghapus semua lampiran foto struk yang tersimpan offline (transaksi dan riwayat harga tetap ada).',
     run: async () => {
       await db.receipts.clear();
     },
@@ -155,6 +176,7 @@ export default function SettingsPage({ onLockNow }) {
   const themeSetting = useLiveQuery(() => db.settings.get('theme'));
   const paydaySetting = useLiveQuery(() => db.settings.get('paydayDay'));
   const lastBackupSetting = useLiveQuery(() => db.settings.get('lastBackupAt'));
+  const priceThresholdSetting = useLiveQuery(() => db.settings.get('priceAlertThresholdPct'));
   const aiEnabledSetting = useLiveQuery(() => db.settings.get(AI_SETTING_KEYS.enabled));
   const aiProviderSetting = useLiveQuery(() => db.settings.get(AI_SETTING_KEYS.provider));
   const aiKeySetting = useLiveQuery(() => db.settings.get(AI_SETTING_KEYS.apiKey));
@@ -164,8 +186,12 @@ export default function SettingsPage({ onLockNow }) {
   const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
   const transactions = useLiveQuery(() => db.transactions.toArray()) || [];
   const dailyMeals = useLiveQuery(() => db.dailyMeals.toArray()) || [];
+  const itemsQuery = useLiveQuery(() => db.items.toArray(), []);
+  const priceRecordsQuery = useLiveQuery(() => db.priceRecords.toArray(), []);
   const txCount = useLiveQuery(() => db.transactions.count()) || 0;
   const walletCount = useLiveQuery(() => db.wallets.count()) || 0;
+  const masterItems = useMemo(() => itemsQuery || [], [itemsQuery]);
+  const allPriceRecords = useMemo(() => priceRecordsQuery || [], [priceRecordsQuery]);
 
   // Jumlah baris di SEMUA tabel database, agar user bisa cek kelengkapan backup
   const tableCounts = useLiveQuery(async () => {
@@ -181,6 +207,7 @@ export default function SettingsPage({ onLockNow }) {
   const activePin = pinSetting?.value || '';
   const theme = themeSetting?.value === 'dark' ? 'dark' : 'light';
   const savedPayday = normalizeStartDay(paydaySetting?.value ?? 1);
+  const savedPriceThreshold = Math.max(1, Number(priceThresholdSetting?.value ?? 10) || 10);
   const backupInfo = getBackupAgeInfo(lastBackupSetting?.value);
 
   const savedAiEnabled = aiEnabledSetting?.value === true;
@@ -194,6 +221,8 @@ export default function SettingsPage({ onLockNow }) {
   const [newCatType, setNewCatType] = useState('expense');
   const [newCatBudget, setNewCatBudget] = useState('');
   const [paydayInput, setPaydayInput] = useState(String(savedPayday));
+  const [priceThresholdDraft, setPriceThresholdDraft] = useState(null);
+  const priceThresholdInput = priceThresholdDraft ?? String(savedPriceThreshold);
   const [reportMode, setReportMode] = useState('monthly');
   const [reportPeriod, setReportPeriod] = useState(() => getCurrentPeriodKey(1));
   const [reportYear, setReportYear] = useState(() => Number(getTodayStr().slice(0, 4)));
@@ -316,6 +345,25 @@ export default function SettingsPage({ onLockNow }) {
   };
 
   // ==========================================
+  // BATAS PERINGATAN KENAIKAN HARGA (%)
+  // ==========================================
+  const handleSavePriceThreshold = async (e) => {
+    e.preventDefault();
+    const n = Number(String(priceThresholdInput).replace(',', '.'));
+    if (!Number.isFinite(n) || n < 1 || n > 200) {
+      notify('err', 'Batas peringatan kenaikan harga harus antara 1% sampai 200%.');
+      return;
+    }
+    const clean = Math.round(n * 10) / 10;
+    await db.settings.put({ key: 'priceAlertThresholdPct', value: clean });
+    setPriceThresholdDraft(null);
+    notify(
+      'ok',
+      `Batas peringatan kenaikan harga disetel ke ${clean.toLocaleString('id-ID')}%.`
+    );
+  };
+
+  // ==========================================
   // TANGGAL AWAL BUKU (SIKLUS GAJIAN)
   // ==========================================
   const handleSavePayday = async (e) => {
@@ -419,6 +467,33 @@ export default function SettingsPage({ onLockNow }) {
     notify('ok', `CSV rekap makan (${rows.length} catatan) berhasil diunduh.`);
   };
 
+  const handleExportPriceCsv = () => {
+    const tag = reportMode === 'monthly' ? reportPeriod : String(reportYear);
+    const rows = allPriceRecords.filter((r) => {
+      if (!r.date) return false;
+      if (reportMode === 'monthly') {
+        const { start, end } = getPeriodRange(reportPeriod, savedPayday);
+        return r.date >= start && r.date <= end;
+      }
+      return isDateInYearPeriod(r.date, reportYear, savedPayday);
+    });
+    const label =
+      reportMode === 'monthly'
+        ? formatPeriodPickerLabel(reportPeriod, savedPayday)
+        : `Tahun ${reportYear}`;
+    const csv = buildPriceHistoryCsv({
+      priceRecords: rows,
+      items: masterItems,
+      categories,
+      periodLabel: label,
+    });
+    downloadBlob(
+      new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+      `uangku-riwayat-harga-${tag}.csv`
+    );
+    notify('ok', `CSV riwayat harga (${rows.length} catatan) berhasil diunduh.`);
+  };
+
   const handleExportPdf = () => {
     const catMap = Object.fromEntries(categories.map((c) => [c.id, c]));
     const generatedAt = new Date().toLocaleDateString('id-ID', {
@@ -453,6 +528,7 @@ export default function SettingsPage({ onLockNow }) {
     let summary;
     let monthlyRows = [];
     let budgetRows = [];
+    let priceSummary = null;
     let tag;
 
     if (reportMode === 'monthly') {
@@ -487,6 +563,19 @@ export default function SettingsPage({ onLockNow }) {
           savingRate: t.savingRate,
         };
       });
+      const yearlyInf = calcPersonalInflation(masterItems, allPriceRecords, {
+        currentPeriod: String(reportYear),
+        baselinePeriod: String(reportYear - 1),
+        mode: 'yearly',
+        startDay: savedPayday,
+      });
+      priceSummary = {
+        year: reportYear,
+        prevYear: reportYear - 1,
+        inflationPct: yearlyInf.pct,
+        itemCount: yearlyInf.itemCount,
+        items: yearlyInf.contributors.slice(0, 10),
+      };
     }
 
     const topExpenses = txRows
@@ -509,6 +598,7 @@ export default function SettingsPage({ onLockNow }) {
       categoryRows,
       budgetRows,
       topExpenses,
+      priceSummary,
     });
     downloadBlob(blob, `uangku-laporan-${tag}.pdf`);
     notify('ok', `PDF ${title.toLowerCase()} berhasil diunduh.`);
@@ -543,7 +633,7 @@ export default function SettingsPage({ onLockNow }) {
 
     const payload = {
       app: 'UangKu-PWA',
-      version: 3,
+      version: 4,
       exportedAt: nowIso,
       data,
     };
@@ -627,6 +717,7 @@ export default function SettingsPage({ onLockNow }) {
         0
       );
       setAiDraft(null);
+      setPriceThresholdDraft(null);
       notify('ok', `Data backup berhasil dipulihkan (${restored} data).`);
     } catch (err) {
       notify('err', err.message || 'Gagal membaca file backup.');
@@ -650,8 +741,14 @@ export default function SettingsPage({ onLockNow }) {
 
   const handleResetAll = async () => {
     try {
-      // Pertahankan PIN, tema, tanggal awal buku, & pengaturan AI Vision
-      const keepKeys = ['pin', 'theme', 'paydayDay', ...Object.values(AI_SETTING_KEYS)];
+      // Pertahankan PIN, tema, tanggal awal buku, batas harga, & pengaturan AI Vision
+      const keepKeys = [
+        'pin',
+        'theme',
+        'paydayDay',
+        'priceAlertThresholdPct',
+        ...Object.values(AI_SETTING_KEYS),
+      ];
       const kept = {};
       for (const key of keepKeys) {
         const row = await db.settings.get(key);
@@ -806,6 +903,48 @@ export default function SettingsPage({ onLockNow }) {
             </span>
             {savedPayday !== 1 && previewDay === savedPayday ? ' • sedang aktif' : ''}
           </p>
+        </form>
+
+        {/* Batas Peringatan Kenaikan Harga */}
+        <form
+          onSubmit={handleSavePriceThreshold}
+          className="rounded-2xl bg-slate-50 border border-indigo-100 p-3 space-y-2.5"
+        >
+          <div className="flex items-start gap-2.5">
+            <span className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+              <TrendingUp className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-slate-900">Batas Peringatan Kenaikan Harga</p>
+              <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                Tampilkan peringatan saat harga satuan barang/jasa naik melebihi batas ini (default
+                10%), baik ketika mencatat transaksi maupun di daftar Pantau Harga.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <label className="text-[10px] font-semibold text-slate-600 block mb-1">
+                Batas Kenaikan (%)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={200}
+                step="0.5"
+                value={priceThresholdInput}
+                onChange={(e) => setPriceThresholdDraft(e.target.value)}
+                className="w-full rounded-xl bg-white border border-indigo-100 px-3 py-2 text-sm font-bold text-slate-900 num-tabular focus:outline-none focus:border-violet-500"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold shrink-0 active:scale-95 transition"
+            >
+              Simpan
+            </button>
+          </div>
         </form>
       </section>
 
@@ -1124,32 +1263,42 @@ export default function SettingsPage({ onLockNow }) {
           <p className="text-[10px] text-slate-600 px-0.5">{reportRangeText}</p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={handleExportTxCsv}
-            className="py-2.5 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-emerald-100 transition"
+            className="py-2.5 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-emerald-100 transition"
           >
-            <FileSpreadsheet className="w-4 h-4" /> CSV Transaksi
+            <FileSpreadsheet className="w-4 h-4 shrink-0" /> CSV Transaksi
           </button>
           <button
             type="button"
             onClick={handleExportMealsCsv}
-            className="py-2.5 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-amber-100 transition"
+            className="py-2.5 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-amber-100 transition"
           >
-            <FileSpreadsheet className="w-4 h-4" /> CSV Rekap Makan
+            <FileSpreadsheet className="w-4 h-4 shrink-0" /> CSV Rekap Makan
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPriceCsv}
+            className="py-2.5 px-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-rose-100 transition"
+          >
+            <FileSpreadsheet className="w-4 h-4 shrink-0" /> CSV Riwayat Harga
           </button>
           <button
             type="button"
             onClick={handleExportPdf}
-            className="py-2.5 px-3 rounded-xl bg-violet-50 border border-violet-200 text-violet-700 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-violet-100 transition"
+            className="py-2.5 px-3 rounded-xl bg-violet-50 border border-violet-200 text-violet-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-violet-100 transition"
           >
-            <FileText className="w-4 h-4" /> PDF Ringkasan
+            <FileText className="w-4 h-4 shrink-0" /> PDF Ringkasan
           </button>
         </div>
         <p className="text-[10px] text-slate-600 leading-relaxed">
           PDF {reportMode === 'monthly' ? 'bulanan' : 'tahunan'} berisi ringkasan pemasukan/pengeluaran,
-          saving rate, rincian kategori, {reportMode === 'monthly' ? 'anggaran vs realisasi, ' : 'rincian 12 bulan, '}
+          saving rate, rincian kategori,{' '}
+          {reportMode === 'monthly'
+            ? 'anggaran vs realisasi, '
+            : 'rincian 12 bulan, ringkasan kenaikan harga & inflasi pribadi, '}
           dan 5 pengeluaran terbesar.
         </p>
       </section>

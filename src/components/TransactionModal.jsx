@@ -1,16 +1,22 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   X, ArrowRight, Camera, Trash2, Loader2, ReceiptText, Link2, AlertTriangle,
   ScanLine, Sparkles, Plus,
 } from 'lucide-react';
-import { db, addTransaction, updateTransaction } from '../db/database';
+import {
+  db, addTransaction, updateTransaction, createItem, addItemAlias, normalizeItemName,
+} from '../db/database';
 import { getIcon, formatRupiah } from '../utils/format';
 import {
   compressImageToWebp, prepareImageForOcr, formatBytes,
 } from '../utils/image';
 import { getReceiptAiSettings } from '../utils/receiptAI';
 import { scanReceipt, scanHasUsableResult, scanItemsSum } from '../utils/receiptScanner';
+import {
+  extractPackInfo, suggestItemMatches, canonicalUnit, normalizeName,
+} from '../utils/priceAnalytics';
+import { ManualPriceLinesSection, ScanItemsLinkPanel } from './TxPriceLinesSection';
 
 function getTodayString() {
   const now = new Date();
@@ -44,6 +50,13 @@ export default function TransactionModal({
 }) {
   const wallets = useLiveQuery(() => db.wallets.toArray()) || [];
   const categories = useLiveQuery(() => db.categories.toArray()) || [];
+  const itemsQuery = useLiveQuery(() => db.items.toArray(), []);
+  const priceRecordsQuery = useLiveQuery(() => db.priceRecords.toArray(), []);
+  const thresholdSetting = useLiveQuery(() => db.settings.get('priceAlertThresholdPct'), []);
+
+  const masterItems = useMemo(() => itemsQuery || [], [itemsQuery]);
+  const allPriceRecords = useMemo(() => priceRecordsQuery || [], [priceRecordsQuery]);
+  const priceAlertThreshold = Math.max(1, Number(thresholdSetting?.value ?? 10) || 10);
 
   const isEdit = Boolean(editingTx);
 
@@ -74,8 +87,26 @@ export default function TransactionModal({
   const [scanError, setScanError] = useState('');
   const scanRunRef = useRef(0);
 
+  // State rincian harga barang/jasa (manual & pemetaan hasil scan struk)
+  const [manualLines, setManualLines] = useState([]);
+  const [merchantInput, setMerchantInput] = useState('');
+  const [scanMappings, setScanMappings] = useState([]);
+
   const filteredCategories = categories.filter((c) => c.type === type);
   const isScanning = scanProgress.phase === 'scanning';
+  // Kategori efektif diturunkan langsung dari pilihan + tipe transaksi agar tidak
+  // tertimpa kategori default saat modal edit baru dibuka.
+  const hasSelectedCategory =
+    type !== 'transfer' &&
+    filteredCategories.some((c) => String(c.id) === String(categoryId));
+  const effectiveCategoryId =
+    type === 'transfer'
+      ? ''
+      : hasSelectedCategory
+      ? String(categoryId)
+      : filteredCategories[0]
+      ? String(filteredCategories[0].id)
+      : '';
 
   // Inisialisasi data saat modal dibuka (Mode Tambah vs Mode Edit)
   useEffect(() => {
@@ -101,7 +132,7 @@ export default function TransactionModal({
     }
   }, [isOpen, editingTx, defaultType, wallets]);
 
-  // Muat struk yang sudah tersimpan saat edit
+  // Muat struk & riwayat harga yang sudah tersimpan saat edit
   useEffect(() => {
     if (!isOpen) {
       scanRunRef.current += 1;
@@ -110,6 +141,9 @@ export default function TransactionModal({
       setScanProgress(IDLE_PROGRESS);
       setScanNotice('');
       setScanError('');
+      setManualLines([]);
+      setMerchantInput('');
+      setScanMappings([]);
       return;
     }
     let cancelled = false;
@@ -123,17 +157,68 @@ export default function TransactionModal({
     setScanProgress(IDLE_PROGRESS);
     setScanNotice('');
     setScanError('');
+    setManualLines([]);
+    setMerchantInput('');
+    setScanMappings([]);
 
     if (editingTx?.id) {
-      db.receipts
-        .get(editingTx.id)
-        .then((row) => {
-          if (cancelled || !row?.blob) return;
-          setExistingReceipt(row);
-          setPreviewUrl(URL.createObjectURL(row.blob));
-          if (row.scan) setScan(row.scan);
-        })
-        .catch(() => {});
+      Promise.all([
+        db.receipts.get(editingTx.id).catch(() => null),
+        db.priceRecords.where('txId').equals(editingTx.id).toArray().catch(() => []),
+      ]).then(([receiptRow, txRecords]) => {
+        if (cancelled) return;
+        const recs = Array.isArray(txRecords) ? txRecords : [];
+        if (recs.length > 0) {
+          setMerchantInput(recs[0]?.merchant || receiptRow?.scan?.merchant || '');
+          setManualLines(
+            recs.map((r, idx) => ({
+              uid: `rec-${r.id || idx}`,
+              itemId: String(r.itemId || ''),
+              newName: '',
+              itemType: 'goods',
+              qty: r.packCount ? String(r.packCount) : String(r.qty || 1),
+              packSize: r.packSize ? String(r.packSize) : '',
+              unit: r.unit || 'pcs',
+              unitPrice: r.unitPrice ? String(Math.round(r.unitPrice)) : '',
+              total: r.total ? String(Math.round(r.total)) : '',
+              saveAlias: false,
+            }))
+          );
+        }
+        if (receiptRow?.blob) {
+          setExistingReceipt(receiptRow);
+          setPreviewUrl(URL.createObjectURL(receiptRow.blob));
+          if (receiptRow.scan) {
+            setScan(receiptRow.scan);
+            if (!recs.length && receiptRow.scan.merchant) {
+              setMerchantInput(receiptRow.scan.merchant);
+            }
+            const scanList = Array.isArray(receiptRow.scan.items) ? receiptRow.scan.items : [];
+            setScanMappings(
+              scanList.map((si, idx) => {
+                const matchedRec = recs[idx] || null;
+                const pack = extractPackInfo(si.name || '');
+                if (matchedRec) {
+                  return {
+                    mode: 'existing',
+                    itemId: String(matchedRec.itemId),
+                    packSize: matchedRec.packSize ? String(matchedRec.packSize) : pack ? String(pack.packSize) : '',
+                    unit: matchedRec.unit || (pack ? pack.unit : 'pcs'),
+                    saveAlias: false,
+                  };
+                }
+                return {
+                  mode: recs.length > 0 ? 'skip' : 'new',
+                  itemId: '',
+                  packSize: pack ? String(pack.packSize) : '',
+                  unit: pack ? pack.unit : 'pcs',
+                  saveAlias: false,
+                };
+              })
+            );
+          }
+        }
+      });
     }
     return () => {
       cancelled = true;
@@ -146,13 +231,6 @@ export default function TransactionModal({
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
-
-  // Pastikan kategori terpilih cocok dengan tipe transaksi
-  useEffect(() => {
-    if (!isOpen || type === 'transfer' || filteredCategories.length === 0) return;
-    const exists = filteredCategories.some((c) => String(c.id) === String(categoryId));
-    if (!exists) setCategoryId(String(filteredCategories[0].id));
-  }, [isOpen, type, filteredCategories, categoryId]);
 
   if (!isOpen) return null;
 
@@ -253,6 +331,33 @@ export default function TransactionModal({
       nextScan.total = Math.round(detectedTotal);
       setScan(nextScan);
 
+      // Siapkan pemetaan awal hasil scan ke master barang (hanya auto-pilih jika cocok kuat)
+      const currentItems = await db.items.toArray();
+      if (!alive()) return;
+      setScanMappings(
+        items.map((it) => {
+          const rawName = String(it.name || '').trim();
+          const pack = extractPackInfo(rawName);
+          const suggestions = suggestItemMatches(rawName, currentItems);
+          const strong =
+            suggestions[0] &&
+            (suggestions[0].confidence === 'exact' || suggestions[0].confidence === 'high') &&
+            !suggestions[0].packMismatch
+              ? suggestions[0].item
+              : null;
+          return {
+            mode: strong ? 'existing' : 'new',
+            itemId: strong ? String(strong.id) : '',
+            packSize: pack ? String(pack.packSize) : '',
+            unit: pack ? pack.unit : strong?.unit || 'pcs',
+            saveAlias: Boolean(
+              strong && rawName && normalizeName(rawName) !== normalizeName(strong.name)
+            ),
+          };
+        })
+      );
+      if (nextScan.merchant) setMerchantInput(nextScan.merchant);
+
       // Prefill form transaksi
       setType('expense');
       if (detectedTotal > 0) setRawAmount(String(Math.round(detectedTotal)));
@@ -295,7 +400,36 @@ export default function TransactionModal({
     setReceiptBlob(null);
     setReceiptName('');
     setPreviewUrl('');
+    // Jika foto struk dihapus namun sebelumnya ada hasil scan yang sudah terpetakan,
+    // pindahkan ke manualLines agar riwayat harga tetap terjaga saat transaksi disimpan.
+    if (scan?.items?.length > 0 && manualLines.length === 0) {
+      const preserved = scan.items
+        .map((it, idx) => {
+          const m = scanMappings[idx] || {};
+          if (m.mode === 'skip') return null;
+          const total = Math.round(Number(it.price) || 0);
+          if (total <= 0) return null;
+          const ps = Number(String(m.packSize || '').replace(',', '.')) || 0;
+          const q = Number(it.qty) > 0 ? Number(it.qty) : 1;
+          const effQty = ps > 0 ? q * ps : q;
+          return {
+            uid: `preserved-${idx}-${Date.now()}`,
+            itemId: m.mode === 'existing' ? String(m.itemId || '') : '',
+            newName: m.mode === 'existing' ? '' : String(it.name || '').trim(),
+            itemType: 'goods',
+            qty: String(q),
+            packSize: ps > 0 ? String(ps) : '',
+            unit: canonicalUnit(m.unit || 'pcs'),
+            unitPrice: String(Math.round(total / effQty)),
+            total: String(total),
+            saveAlias: Boolean(m.saveAlias),
+          };
+        })
+        .filter(Boolean);
+      if (preserved.length > 0) setManualLines(preserved);
+    }
     setScan(null);
+    setScanMappings([]);
     setScanProgress(IDLE_PROGRESS);
     setScanNotice('');
     setScanError('');
@@ -343,12 +477,17 @@ export default function TransactionModal({
         ? { ...prev, items: [...(prev.items || []), { name: '', qty: 1, unitPrice: 0, price: 0 }] }
         : prev
     );
+    setScanMappings((prev) => [
+      ...prev,
+      { mode: 'new', itemId: '', packSize: '', unit: 'pcs', saveAlias: false },
+    ]);
   };
 
   const removeScanItem = (index) => {
     setScan((prev) =>
       prev ? { ...prev, items: (prev.items || []).filter((_, i) => i !== index) } : prev
     );
+    setScanMappings((prev) => prev.filter((_, i) => i !== index));
   };
 
   const applyItemsTotal = () => {
@@ -392,7 +531,7 @@ export default function TransactionModal({
         setError('Dompet tujuan harus berbeda dari dompet asal.');
         return;
       }
-    } else if (!categoryId) {
+    } else if (!effectiveCategoryId) {
       setError('Pilih kategori terlebih dahulu.');
       return;
     }
@@ -400,7 +539,7 @@ export default function TransactionModal({
     const payload = {
       type,
       amount: numericAmount,
-      categoryId: type === 'transfer' ? null : Number(categoryId),
+      categoryId: type === 'transfer' ? null : Number(effectiveCategoryId),
       walletId: Number(walletId),
       toWalletId: type === 'transfer' ? Number(toWalletId) : null,
       date,
@@ -439,12 +578,146 @@ export default function TransactionModal({
 
     try {
       setIsSaving(true);
+
+      // Siapkan rincian harga barang/jasa (untuk transaksi pengeluaran)
+      const resolvedPriceLines = [];
+      if (type === 'expense') {
+        const currentItemsSnapshot = await db.items.toArray();
+        const byNorm = new Map(
+          currentItemsSnapshot.map((it) => [it.normalizedName || normalizeItemName(it.name), it])
+        );
+        const byId = new Map(currentItemsSnapshot.map((it) => [Number(it.id), it]));
+
+        const ensureItemId = async ({
+          itemId,
+          newName,
+          itemType = 'goods',
+          unit = 'pcs',
+          rawLineName = '',
+          saveAlias = false,
+        }) => {
+          if (itemId) {
+            const numId = Number(itemId);
+            if (saveAlias && rawLineName) {
+              await addItemAlias(numId, rawLineName);
+            }
+            return numId;
+          }
+          const cleanName = String(newName || rawLineName || '').trim();
+          if (!cleanName) return null;
+          const norm = normalizeItemName(cleanName);
+          const existing = byNorm.get(norm);
+          if (existing) {
+            if (saveAlias && rawLineName) {
+              await addItemAlias(existing.id, rawLineName);
+            }
+            return existing.id;
+          }
+          const createdId = await createItem({
+            name: cleanName,
+            type: itemType === 'service' ? 'service' : 'goods',
+            unit: canonicalUnit(unit || 'pcs'),
+            categoryId: payload.categoryId,
+            aliases: saveAlias && rawLineName && rawLineName !== cleanName ? [rawLineName] : [],
+          });
+          const createdObj = {
+            id: createdId,
+            name: cleanName,
+            normalizedName: norm,
+            priceTrackingMode: 'unit_price',
+          };
+          byNorm.set(norm, createdObj);
+          byId.set(createdId, createdObj);
+          return createdId;
+        };
+
+        const useScanItems = Boolean(finalScan && Array.isArray(finalScan.items) && finalScan.items.length > 0);
+        const effectiveMerchant = String(merchantInput || finalScan?.merchant || '').trim();
+
+        if (useScanItems) {
+          for (let idx = 0; idx < finalScan.items.length; idx++) {
+            const si = finalScan.items[idx];
+            const m = scanMappings[idx] || {};
+            if (m.mode === 'skip') continue;
+            const total = Math.round(Number(si.price) || 0);
+            if (total <= 0) continue;
+
+            const rawLineName = String(si.name || '').trim();
+            const packSize = Number(String(m.packSize || '').replace(',', '.')) || 0;
+            const lineQty = Number(si.qty) > 0 ? Number(si.qty) : 1;
+            const effQty = packSize > 0 ? lineQty * packSize : lineQty;
+            const unit = canonicalUnit(m.unit || 'pcs');
+
+            const resolvedId = await ensureItemId({
+              itemId: m.mode === 'existing' ? m.itemId : null,
+              newName: rawLineName || 'Barang',
+              itemType: 'goods',
+              unit,
+              rawLineName,
+              saveAlias: Boolean(m.saveAlias),
+            });
+            if (!resolvedId) continue;
+            const master = byId.get(Number(resolvedId));
+
+            resolvedPriceLines.push({
+              itemId: resolvedId,
+              date,
+              qty: effQty,
+              packSize: packSize > 0 ? packSize : null,
+              packCount: packSize > 0 ? lineQty : null,
+              unit,
+              unitPrice: effQty > 0 ? total / effQty : total,
+              total,
+              merchant: effectiveMerchant,
+              source: 'scan',
+              trackingKind: master?.priceTrackingMode === 'variable_bill' ? 'variable_bill' : 'unit_price',
+              rawLineName,
+            });
+          }
+        } else if (manualLines.length > 0) {
+          for (const line of manualLines) {
+            const total = Math.round(Number(line.total) || 0);
+            const q = Number(String(line.qty || '0').replace(',', '.')) || 0;
+            const ps = Number(String(line.packSize || '0').replace(',', '.')) || 0;
+            const effQty = ps > 0 && q > 0 ? q * ps : q;
+            if (total <= 0 || effQty <= 0) continue;
+            if (!line.itemId && !String(line.newName || '').trim()) continue;
+
+            const unit = canonicalUnit(line.unit || 'pcs');
+            const resolvedId = await ensureItemId({
+              itemId: line.itemId || null,
+              newName: line.newName,
+              itemType: line.itemType,
+              unit,
+              rawLineName: line.newName,
+              saveAlias: Boolean(line.saveAlias),
+            });
+            if (!resolvedId) continue;
+            const master = byId.get(Number(resolvedId));
+
+            resolvedPriceLines.push({
+              itemId: resolvedId,
+              date,
+              qty: effQty,
+              packSize: ps > 0 ? ps : null,
+              packCount: ps > 0 ? q : null,
+              unit,
+              unitPrice: total / effQty,
+              total,
+              merchant: effectiveMerchant,
+              source: 'manual',
+              trackingKind: master?.priceTrackingMode === 'variable_bill' ? 'variable_bill' : 'unit_price',
+            });
+          }
+        }
+      }
+
       let txId;
       if (isEdit) {
-        await updateTransaction(editingTx.id, payload);
+        await updateTransaction(editingTx.id, payload, { priceLines: resolvedPriceLines });
         txId = editingTx.id;
       } else {
-        txId = await addTransaction(payload);
+        txId = await addTransaction(payload, { priceLines: resolvedPriceLines });
       }
 
       // Simpan / perbarui / hapus lampiran struk
@@ -833,6 +1106,18 @@ export default function TransactionModal({
                     </div>
                   )}
                 </div>
+
+                {type === 'expense' && (scan.items || []).length > 0 && (
+                  <ScanItemsLinkPanel
+                    scanItems={scan.items}
+                    mappings={scanMappings}
+                    onChangeMappings={setScanMappings}
+                    items={masterItems}
+                    priceRecords={allPriceRecords}
+                    excludeTxId={editingTx?.id ?? null}
+                    thresholdPct={priceAlertThreshold}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -946,7 +1231,7 @@ export default function TransactionModal({
               <div className="grid grid-cols-4 gap-2">
                 {filteredCategories.map((cat) => {
                   const Icon = getIcon(cat.icon);
-                  const selected = String(cat.id) === String(categoryId);
+                  const selected = String(cat.id) === String(effectiveCategoryId);
                   return (
                     <button
                       key={cat.id}
@@ -1000,6 +1285,26 @@ export default function TransactionModal({
               />
             </div>
           </div>
+
+          {/* Rincian Barang/Jasa Manual (Opsional, khusus pengeluaran tanpa scan items) */}
+          {type === 'expense' && !(scan && (scan.items || []).length > 0) && (
+            <ManualPriceLinesSection
+              lines={manualLines}
+              onChangeLines={setManualLines}
+              merchant={merchantInput}
+              onChangeMerchant={setMerchantInput}
+              items={masterItems}
+              priceRecords={allPriceRecords}
+              excludeTxId={editingTx?.id ?? null}
+              thresholdPct={priceAlertThreshold}
+              currentTxAmount={Number(rawAmount) || 0}
+              onApplyTotal={(sum) => {
+                setRawAmount(String(sum));
+                setError('');
+              }}
+              defaultOpen={manualLines.length > 0}
+            />
+          )}
 
           {error && (
             <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">

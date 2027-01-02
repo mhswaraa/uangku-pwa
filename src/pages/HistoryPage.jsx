@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Search, ChevronLeft, ChevronRight, Trash2, Pencil, ArrowLeftRight,
   X, ReceiptText, SlidersHorizontal, CalendarDays, RotateCcw, Flame,
-  Sparkles, ScanLine, ChevronDown, ChevronUp,
+  Sparkles, ScanLine, ChevronDown, ChevronUp, Package,
 } from 'lucide-react';
 import { db, deleteTransaction } from '../db/database';
 import { formatRupiah, formatDateShort, getIcon } from '../utils/format';
@@ -234,6 +234,7 @@ export default function HistoryPage({ onEditTx }) {
     db.transactions.orderBy('date').reverse().toArray()
   ) || [];
   const receipts = useLiveQuery(() => db.receipts.toArray()) || [];
+  const priceRecordsQuery = useLiveQuery(() => db.priceRecords.toArray(), []);
   const hideSetting = useLiveQuery(() => db.settings.get('hideBalance'));
   const paydaySetting = useLiveQuery(() => db.settings.get('paydayDay'));
 
@@ -273,6 +274,15 @@ export default function HistoryPage({ onEditTx }) {
     () => Object.fromEntries(receipts.map((r) => [String(r.txId), r])),
     [receipts]
   );
+  const priceCountByTx = useMemo(() => {
+    const map = {};
+    for (const r of priceRecordsQuery || []) {
+      if (r.txId === null || r.txId === undefined) continue;
+      const key = String(r.txId);
+      map[key] = (map[key] || 0) + 1;
+    }
+    return map;
+  }, [priceRecordsQuery]);
 
   // Rentang tanggal aktif
   const activeRange = useMemo(() => {
@@ -783,6 +793,7 @@ export default function HistoryPage({ onEditTx }) {
                 const fromWallet = walletMap[tx.walletId];
                 const toWallet = walletMap[tx.toWalletId];
                 const receipt = receiptMap[String(tx.id)];
+                const priceLineCount = priceCountByTx[String(tx.id)] || 0;
                 const Icon = isTransfer ? ArrowLeftRight : getIcon(cat?.icon);
                 const iconColor = isTransfer ? '#38bdf8' : cat?.color || '#64748b';
                 const isConfirming = confirmDeleteId === tx.id;
@@ -840,7 +851,7 @@ export default function HistoryPage({ onEditTx }) {
                       </div>
                     </div>
 
-                    {(receipt || tx.systemTag === 'dailyMeal') && (
+                    {(receipt || priceLineCount > 0 || tx.systemTag === 'dailyMeal') && (
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {receipt && (
                           <button
@@ -850,6 +861,11 @@ export default function HistoryPage({ onEditTx }) {
                             <ReceiptText className="w-3 h-3" /> Lihat Struk
                             {receipt.size ? ` • ${formatBytes(receipt.size)}` : ''}
                           </button>
+                        )}
+                        {priceLineCount > 0 && (
+                          <span className="text-[10px] font-semibold px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-100 text-violet-700 inline-flex items-center gap-1">
+                            <Package className="w-3 h-3" /> {priceLineCount} rincian barang
+                          </span>
                         )}
                         {tx.systemTag === 'dailyMeal' && (
                           <span className="text-[10px] font-semibold px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700">

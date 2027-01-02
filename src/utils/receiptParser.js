@@ -308,7 +308,7 @@ function cleanItemName(name) {
     .replace(/\bRp\.?\s*/gi, ' ')
     .replace(/^[\s*#•·.:\-–—=]+/, '')
     .replace(/^\d{1,3}[.)]\s+/, '')
-    .replace(/[\s:;=*#]+$/, '')
+    .replace(/[\s:;=*#\-–—]+$/, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }

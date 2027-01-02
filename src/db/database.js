@@ -67,6 +67,33 @@ db.version(4).stores({
   }
 });
 
+// Skema v5: Master barang/jasa, barang per anggaran, dan riwayat harga mandiri
+db.version(5).stores({
+  wallets: '++id, name, type',
+  categories: '++id, name, type',
+  transactions: '++id, type, categoryId, walletId, toWalletId, date, createdAt, systemTag, dailyMealDate',
+  settings: 'key',
+  debts: '++id, type, status, dueDate, createdAt',
+  goals: '++id, status, deadline, createdAt',
+  recurring: '++id, type, dueDay, createdAt',
+  dailyMeals: '&date, month',
+  mealBudgets: '&month',
+  categoryBudgets: '++id, month, categoryId, [month+categoryId]',
+  debtPayments: '++id, debtId, date, createdAt',
+  goalTopups: '++id, goalId, date, createdAt',
+  netWorthSnapshots: '&month',
+  receipts: 'txId',
+  items: '++id, normalizedName, type, categoryId, archived, createdAt',
+  budgetItems: '++id, month, categoryId, itemId, [month+categoryId], archived',
+  priceRecords: '++id, itemId, date, txId, source, merchant, importKey, [itemId+date]',
+}).upgrade(async (tx) => {
+  // Tidak menghapus atau mengubah data lama; hanya pastikan setting baru tersedia
+  const existingThreshold = await tx.table('settings').get('priceAlertThresholdPct');
+  if (!existingThreshold) {
+    await tx.table('settings').put({ key: 'priceAlertThresholdPct', value: 10 });
+  }
+});
+
 export const DEFAULT_WALLETS = [
   { name: 'Tunai', type: 'cash', balance: 0, color: '#10b981', theme: 'emerald', icon: 'Banknote' },
   { name: 'Rekening Bank', type: 'bank', balance: 0, color: '#3b82f6', theme: 'blue', icon: 'Landmark' },
@@ -97,6 +124,7 @@ export const DEFAULT_SETTINGS = [
   { key: 'receiptAiProvider', value: 'gemini' },
   { key: 'receiptAiKey', value: '' },
   { key: 'receiptAiModel', value: 'gemini-2.5-flash' },
+  { key: 'priceAlertThresholdPct', value: 10 },
 ];
 
 export async function seedDefaultWalletsAndCategories() {
@@ -115,31 +143,108 @@ function getTodayStr() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+export function normalizeItemName(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanAliasesList(aliases, mainNormalized = '') {
+  const seen = new Set();
+  const out = [];
+  for (const raw of Array.isArray(aliases) ? aliases : []) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    const norm = normalizeItemName(trimmed);
+    if (!norm || norm === mainNormalized || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function preparePriceRecordPayload(line, { txId = null, defaultDate = '', defaultMerchant = '' } = {}) {
+  const itemId = Number(line?.itemId);
+  if (!itemId) return null;
+
+  const packSize = line.packSize !== undefined && line.packSize !== null && Number(line.packSize) > 0
+    ? Number(line.packSize)
+    : null;
+  const packCount = line.packCount !== undefined && line.packCount !== null && Number(line.packCount) > 0
+    ? Number(line.packCount)
+    : null;
+
+  let qty = Number(line.qty);
+  if (!(qty > 0)) {
+    qty = packSize && packCount ? packSize * packCount : 1;
+  }
+  qty = Math.round(qty * 10000) / 10000;
+
+  let total = Math.round(Number(line.total) || 0);
+  let unitPrice = Number(line.unitPrice) || 0;
+  if (total <= 0 && unitPrice > 0) {
+    total = Math.round(unitPrice * qty);
+  }
+  if (unitPrice <= 0 && total > 0 && qty > 0) {
+    unitPrice = total / qty;
+  }
+  if (total <= 0 || unitPrice <= 0) return null;
+  unitPrice = Math.abs(unitPrice - Math.round(unitPrice)) < 0.01
+    ? Math.round(unitPrice)
+    : Math.round(unitPrice * 100) / 100;
+
+  return {
+    itemId,
+    date: String(line.date || defaultDate || getTodayStr()),
+    qty,
+    unit: String(line.unit || 'pcs').trim() || 'pcs',
+    packSize,
+    packCount,
+    unitPrice,
+    total,
+    merchant: String(line.merchant ?? defaultMerchant ?? '').trim(),
+    txId: txId !== null && txId !== undefined ? Number(txId) : null,
+    source: ['manual', 'scan', 'recurring'].includes(line.source) ? line.source : 'manual',
+    trackingKind: line.trackingKind === 'variable_bill' ? 'variable_bill' : 'unit_price',
+    rawLineName: String(line.rawLineName || '').trim(),
+    importKey: line.importKey ? String(line.importKey) : null,
+    createdAt: line.createdAt || new Date().toISOString(),
+  };
+}
+
 // ==========================================
 // TRANSAKSI (TAMBAH, EDIT, HAPUS)
 // ==========================================
-export async function addTransaction({
-  type,
-  amount,
-  categoryId = null,
-  walletId,
-  toWalletId = null,
-  date,
-  note = '',
-  systemTag = null,
-  dailyMealDate = null,
-}) {
+export async function addTransaction(
+  {
+    type,
+    amount,
+    categoryId = null,
+    walletId,
+    toWalletId = null,
+    date,
+    note = '',
+    systemTag = null,
+    dailyMealDate = null,
+  },
+  options = {}
+) {
   const nominal = Number(amount);
   if (!nominal || nominal <= 0) throw new Error('Nominal harus lebih dari 0');
+  const priceLines = Array.isArray(options?.priceLines) ? options.priceLines : [];
 
-  return await db.transaction('rw', db.wallets, db.transactions, async () => {
+  return await db.transaction('rw', db.wallets, db.transactions, db.priceRecords, async () => {
+    const txDate = date || getTodayStr();
     const id = await db.transactions.add({
       type,
       amount: nominal,
       categoryId: type === 'transfer' || !categoryId ? null : Number(categoryId),
       walletId: Number(walletId),
       toWalletId: type === 'transfer' ? Number(toWalletId) : null,
-      date: date || getTodayStr(),
+      date: txDate,
       note: note.trim(),
       systemTag,
       dailyMealDate,
@@ -160,15 +265,25 @@ export async function addTransaction({
       await db.wallets.update(targetWallet.id, { balance: targetWallet.balance + nominal });
     }
 
+    if (type === 'expense' && priceLines.length > 0) {
+      const records = priceLines
+        .map((line) => preparePriceRecordPayload(line, { txId: id, defaultDate: txDate }))
+        .filter(Boolean);
+      if (records.length > 0) {
+        await db.priceRecords.bulkAdd(records);
+      }
+    }
+
     return id;
   });
 }
 
-export async function updateTransaction(txId, updated) {
+export async function updateTransaction(txId, updated, options = {}) {
   const nominal = Number(updated.amount);
   if (!nominal || nominal <= 0) throw new Error('Nominal harus lebih dari 0');
+  const hasPriceLinesOption = options && Object.prototype.hasOwnProperty.call(options, 'priceLines');
 
-  return await db.transaction('rw', db.wallets, db.transactions, async () => {
+  return await db.transaction('rw', db.wallets, db.transactions, db.priceRecords, async () => {
     const oldTx = await db.transactions.get(txId);
     if (!oldTx) throw new Error('Transaksi tidak ditemukan');
 
@@ -218,11 +333,28 @@ export async function updateTransaction(txId, updated) {
       dailyMealDate:
         updated.dailyMealDate !== undefined ? updated.dailyMealDate : oldTx.dailyMealDate ?? null,
     });
+
+    // 4. Sinkronkan riwayat harga terkait dalam transaksi yang sama (tanpa duplikasi)
+    if (hasPriceLinesOption) {
+      await db.priceRecords.where('txId').equals(txId).delete();
+      if (updated.type === 'expense' && Array.isArray(options.priceLines) && options.priceLines.length > 0) {
+        const records = options.priceLines
+          .map((line) => preparePriceRecordPayload(line, { txId, defaultDate: updated.date }))
+          .filter(Boolean);
+        if (records.length > 0) {
+          await db.priceRecords.bulkAdd(records);
+        }
+      }
+    } else if (updated.type !== 'expense') {
+      await db.priceRecords.where('txId').equals(txId).delete();
+    } else if (updated.date && updated.date !== oldTx.date) {
+      await db.priceRecords.where('txId').equals(txId).modify({ date: updated.date });
+    }
   });
 }
 
 export async function deleteTransaction(txId) {
-  return await db.transaction('rw', db.wallets, db.transactions, db.receipts, async () => {
+  return await db.transaction('rw', db.wallets, db.transactions, db.receipts, db.priceRecords, async () => {
     const tx = await db.transactions.get(txId);
     if (!tx) return;
 
@@ -243,6 +375,7 @@ export async function deleteTransaction(txId) {
 
     await db.transactions.delete(txId);
     await db.receipts.delete(txId).catch(() => {});
+    await db.priceRecords.where('txId').equals(txId).delete();
   });
 }
 
@@ -523,8 +656,14 @@ export async function setCategoryBudget(month, categoryId, amount) {
 
 export async function copyCategoryBudgets(sourceMonth, targetMonth) {
   const rows = await db.categoryBudgets.where('month').equals(sourceMonth).toArray();
-  if (!rows.length) return 0;
-  await db.transaction('rw', db.categoryBudgets, async () => {
+  const sourceItems = await db.budgetItems
+    .where('month')
+    .equals(sourceMonth)
+    .filter((bi) => !bi.archived)
+    .toArray();
+  if (!rows.length && !sourceItems.length) return 0;
+
+  await db.transaction('rw', db.categoryBudgets, db.budgetItems, async () => {
     for (const row of rows) {
       const amount = Number(row.amount) || 0;
       if (amount <= 0) continue;
@@ -541,16 +680,275 @@ export async function copyCategoryBudgets(sourceMonth, targetMonth) {
           amount,
         });
     }
+
+    if (sourceItems.length > 0) {
+      const existingTarget = await db.budgetItems.where('month').equals(targetMonth).toArray();
+      const targetKeys = new Set(
+        existingTarget.map((bi) => `${Number(bi.categoryId)}:${Number(bi.itemId)}`)
+      );
+      const nowIso = new Date().toISOString();
+      for (const bi of sourceItems) {
+        const key = `${Number(bi.categoryId)}:${Number(bi.itemId)}`;
+        if (targetKeys.has(key)) continue;
+        await db.budgetItems.add({
+          month: targetMonth,
+          categoryId: Number(bi.categoryId),
+          itemId: Number(bi.itemId),
+          plannedQty: Number(bi.plannedQty) || 1,
+          unit: bi.unit || 'pcs',
+          estimatedUnitPrice: Number(bi.estimatedUnitPrice) || 0,
+          archived: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+    }
   });
   return rows.length;
 }
 
 export async function deleteCategoryWithBudgets(categoryId) {
   const catId = Number(categoryId);
-  return await db.transaction('rw', db.categories, db.categoryBudgets, async () => {
-    await db.categoryBudgets.filter((r) => Number(r.categoryId) === catId).delete();
-    await db.categories.delete(catId);
+  return await db.transaction(
+    'rw',
+    db.categories,
+    db.categoryBudgets,
+    db.budgetItems,
+    db.items,
+    async () => {
+      await db.categoryBudgets.filter((r) => Number(r.categoryId) === catId).delete();
+      await db.budgetItems.filter((r) => Number(r.categoryId) === catId).delete();
+      await db.items.filter((it) => Number(it.categoryId) === catId).modify({ categoryId: null });
+      await db.categories.delete(catId);
+    }
+  );
+}
+
+// ==========================================
+// MASTER BARANG / JASA & BARANG PER ANGGARAN
+// ==========================================
+export async function createItem({
+  name,
+  type = 'goods',
+  unit = 'pcs',
+  categoryId = null,
+  aliases = [],
+  priceTrackingMode = 'unit_price',
+}) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) throw new Error('Nama barang/jasa wajib diisi.');
+  const normalizedName = normalizeItemName(trimmed);
+  const nowIso = new Date().toISOString();
+  return await db.items.add({
+    name: trimmed,
+    normalizedName,
+    aliases: cleanAliasesList(aliases, normalizedName),
+    type: type === 'service' ? 'service' : 'goods',
+    unit: String(unit || 'pcs').trim() || 'pcs',
+    categoryId: categoryId ? Number(categoryId) : null,
+    priceTrackingMode: priceTrackingMode === 'variable_bill' ? 'variable_bill' : 'unit_price',
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
   });
+}
+
+export async function updateItem(itemId, patch) {
+  const existing = await db.items.get(Number(itemId));
+  if (!existing) throw new Error('Barang/jasa tidak ditemukan.');
+  const nextName = patch.name !== undefined ? String(patch.name).trim() : existing.name;
+  if (!nextName) throw new Error('Nama barang/jasa wajib diisi.');
+  const normalizedName = normalizeItemName(nextName);
+  const rawAliases = patch.aliases !== undefined ? patch.aliases : existing.aliases;
+  await db.items.update(existing.id, {
+    name: nextName,
+    normalizedName,
+    aliases: cleanAliasesList(rawAliases, normalizedName),
+    type: patch.type !== undefined ? (patch.type === 'service' ? 'service' : 'goods') : existing.type,
+    unit: patch.unit !== undefined ? String(patch.unit || 'pcs').trim() || 'pcs' : existing.unit,
+    categoryId:
+      patch.categoryId !== undefined
+        ? patch.categoryId
+          ? Number(patch.categoryId)
+          : null
+        : existing.categoryId ?? null,
+    priceTrackingMode:
+      patch.priceTrackingMode !== undefined
+        ? patch.priceTrackingMode === 'variable_bill'
+          ? 'variable_bill'
+          : 'unit_price'
+        : existing.priceTrackingMode || 'unit_price',
+    archived: patch.archived !== undefined ? Boolean(patch.archived) : Boolean(existing.archived),
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function addItemAlias(itemId, alias) {
+  const existing = await db.items.get(Number(itemId));
+  if (!existing) return;
+  const nextAliases = cleanAliasesList([...(existing.aliases || []), alias], existing.normalizedName);
+  await db.items.update(existing.id, {
+    aliases: nextAliases,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function mergeItems(sourceItemId, targetItemId) {
+  const srcId = Number(sourceItemId);
+  const tgtId = Number(targetItemId);
+  if (!srcId || !tgtId || srcId === tgtId) {
+    throw new Error('Pilih dua barang berbeda untuk digabungkan.');
+  }
+
+  return await db.transaction(
+    'rw',
+    db.items,
+    db.budgetItems,
+    db.priceRecords,
+    db.recurring,
+    async () => {
+      const src = await db.items.get(srcId);
+      const tgt = await db.items.get(tgtId);
+      if (!src || !tgt) throw new Error('Data barang tidak ditemukan.');
+
+      const mergedAliases = cleanAliasesList(
+        [...(tgt.aliases || []), src.name, ...(src.aliases || [])],
+        tgt.normalizedName
+      );
+      await db.items.update(tgtId, {
+        aliases: mergedAliases,
+        updatedAt: new Date().toISOString(),
+      });
+
+      await db.priceRecords.where('itemId').equals(srcId).modify({ itemId: tgtId });
+      await db.recurring.filter((r) => Number(r.itemId) === srcId).modify({ itemId: tgtId });
+
+      const srcBudgetItems = await db.budgetItems.where('itemId').equals(srcId).toArray();
+      for (const bi of srcBudgetItems) {
+        const dup = await db.budgetItems
+          .where('[month+categoryId]')
+          .equals([bi.month, Number(bi.categoryId)])
+          .filter((x) => Number(x.itemId) === tgtId)
+          .first();
+        if (dup) {
+          await db.budgetItems.delete(bi.id);
+        } else {
+          await db.budgetItems.update(bi.id, { itemId: tgtId, updatedAt: new Date().toISOString() });
+        }
+      }
+
+      await db.items.delete(srcId);
+    }
+  );
+}
+
+export async function addBudgetItem({
+  month,
+  categoryId,
+  itemId,
+  plannedQty = 1,
+  unit = '',
+  estimatedUnitPrice = 0,
+}) {
+  if (!month || !categoryId || !itemId) {
+    throw new Error('Data anggaran dan barang wajib lengkap.');
+  }
+  const qty = Number(plannedQty);
+  if (!(qty > 0)) throw new Error('Jumlah rencana harus lebih dari 0.');
+  const estPrice = Math.max(0, Math.round(Number(estimatedUnitPrice) || 0));
+  const item = await db.items.get(Number(itemId));
+  if (!item) throw new Error('Barang/jasa tidak ditemukan.');
+
+  const existing = await db.budgetItems
+    .where('[month+categoryId]')
+    .equals([month, Number(categoryId)])
+    .filter((bi) => Number(bi.itemId) === Number(itemId))
+    .first();
+
+  const nowIso = new Date().toISOString();
+  if (existing) {
+    await db.budgetItems.update(existing.id, {
+      plannedQty: qty,
+      unit: String(unit || item.unit || 'pcs').trim() || 'pcs',
+      estimatedUnitPrice: estPrice,
+      archived: false,
+      updatedAt: nowIso,
+    });
+    return existing.id;
+  }
+
+  return await db.budgetItems.add({
+    month,
+    categoryId: Number(categoryId),
+    itemId: Number(itemId),
+    plannedQty: qty,
+    unit: String(unit || item.unit || 'pcs').trim() || 'pcs',
+    estimatedUnitPrice: estPrice,
+    archived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+}
+
+export async function updateBudgetItem(id, patch) {
+  const existing = await db.budgetItems.get(Number(id));
+  if (!existing) throw new Error('Barang anggaran tidak ditemukan.');
+  const qty = patch.plannedQty !== undefined ? Number(patch.plannedQty) : existing.plannedQty;
+  if (!(qty > 0)) throw new Error('Jumlah rencana harus lebih dari 0.');
+  await db.budgetItems.update(existing.id, {
+    plannedQty: qty,
+    unit: patch.unit !== undefined ? String(patch.unit || 'pcs').trim() || 'pcs' : existing.unit,
+    estimatedUnitPrice:
+      patch.estimatedUnitPrice !== undefined
+        ? Math.max(0, Math.round(Number(patch.estimatedUnitPrice) || 0))
+        : existing.estimatedUnitPrice,
+    archived: patch.archived !== undefined ? Boolean(patch.archived) : Boolean(existing.archived),
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+// Menghapus dari anggaran TIDAK menghapus master item maupun riwayat harga (priceRecords)
+export async function deleteBudgetItem(id) {
+  await db.budgetItems.delete(Number(id));
+}
+
+export async function copyBudgetItems(sourceMonth, targetMonth, categoryId = null) {
+  const sourceItems = await db.budgetItems
+    .where('month')
+    .equals(sourceMonth)
+    .filter((bi) => !bi.archived && (categoryId === null || Number(bi.categoryId) === Number(categoryId)))
+    .toArray();
+  if (sourceItems.length === 0) return 0;
+
+  let copied = 0;
+  await db.transaction('rw', db.budgetItems, async () => {
+    const existingTarget = await db.budgetItems
+      .where('month')
+      .equals(targetMonth)
+      .filter((bi) => categoryId === null || Number(bi.categoryId) === Number(categoryId))
+      .toArray();
+    const targetKeys = new Set(
+      existingTarget.map((bi) => `${Number(bi.categoryId)}:${Number(bi.itemId)}`)
+    );
+    const nowIso = new Date().toISOString();
+    for (const bi of sourceItems) {
+      const key = `${Number(bi.categoryId)}:${Number(bi.itemId)}`;
+      if (targetKeys.has(key)) continue;
+      await db.budgetItems.add({
+        month: targetMonth,
+        categoryId: Number(bi.categoryId),
+        itemId: Number(bi.itemId),
+        plannedQty: Number(bi.plannedQty) || 1,
+        unit: bi.unit || 'pcs',
+        estimatedUnitPrice: Number(bi.estimatedUnitPrice) || 0,
+        archived: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+      copied += 1;
+    }
+  });
+  return copied;
 }
 
 // ==========================================
@@ -582,6 +980,7 @@ export async function saveMealDay({
     db.wallets,
     db.categories,
     db.receipts,
+    db.priceRecords,
     async () => {
       const existingMeal = await db.dailyMeals.get(date);
       let linkedTx = null;
@@ -657,7 +1056,14 @@ export async function saveMealDay({
 }
 
 export async function deleteMealDay(date) {
-  return await db.transaction('rw', db.dailyMeals, db.transactions, db.wallets, db.receipts, async () => {
+  return await db.transaction(
+    'rw',
+    db.dailyMeals,
+    db.transactions,
+    db.wallets,
+    db.receipts,
+    db.priceRecords,
+    async () => {
     const meal = await db.dailyMeals.get(date);
     if (!meal) return;
     let linkedTx = null;
@@ -687,5 +1093,202 @@ export async function saveNetWorthSnapshot(month, snapshot) {
     totalReceivable: Number(snapshot.totalReceivable) || 0,
     totalPayable: Number(snapshot.totalPayable) || 0,
     updatedAt: new Date().toISOString(),
+  });
+}
+
+// ==========================================
+// BAYAR TAGIHAN RUTIN + CATAT RIWAYAT HARGA/TAGIHAN
+// ==========================================
+export async function payRecurringBill({
+  recurringItem,
+  amount,
+  date,
+  periodKey,
+  cycle = 'monthly',
+  walletId,
+  categoryId = null,
+  recordPrice = false,
+  itemId = null,
+  qty = 1,
+  unit = 'bulan',
+  trackingKind = 'variable_bill',
+  merchant = '',
+}) {
+  const nominal = Number(amount);
+  if (!nominal || nominal <= 0) throw new Error('Nominal harus lebih dari 0');
+
+  return await db.transaction(
+    'rw',
+    db.wallets,
+    db.transactions,
+    db.recurring,
+    db.items,
+    db.priceRecords,
+    async () => {
+      const txDate = date || getTodayStr();
+      let resolvedItemId = itemId ? Number(itemId) : null;
+
+      if (recordPrice && recurringItem.type === 'expense') {
+        if (!resolvedItemId) {
+          const norm = normalizeItemName(recurringItem.name);
+          const existing = await db.items.where('normalizedName').equals(norm).first();
+          if (existing) {
+            resolvedItemId = existing.id;
+            if (existing.archived) {
+              await db.items.update(existing.id, {
+                archived: false,
+                updatedAt: new Date().toISOString(),
+              });
+            }
+          } else {
+            const nowIso = new Date().toISOString();
+            resolvedItemId = await db.items.add({
+              name: String(recurringItem.name || 'Tagihan').trim(),
+              normalizedName: norm,
+              aliases: [],
+              type: 'service',
+              unit: String(unit || 'bulan').trim() || 'bulan',
+              categoryId: categoryId ? Number(categoryId) : null,
+              priceTrackingMode: trackingKind === 'variable_bill' ? 'variable_bill' : 'unit_price',
+              archived: false,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            });
+          }
+        }
+      }
+
+      const safeQty = Number(qty) > 0 ? Number(qty) : 1;
+      const priceLines =
+        recordPrice && recurringItem.type === 'expense' && resolvedItemId
+          ? [
+              {
+                itemId: resolvedItemId,
+                date: txDate,
+                qty: safeQty,
+                unit: String(unit || 'bulan').trim() || 'bulan',
+                unitPrice: nominal / safeQty,
+                total: nominal,
+                merchant: String(merchant || recurringItem.name || '').trim(),
+                source: 'recurring',
+                trackingKind: trackingKind === 'variable_bill' ? 'variable_bill' : 'unit_price',
+              },
+            ]
+          : [];
+
+      const txId = await addTransaction(
+        {
+          type: recurringItem.type,
+          amount: nominal,
+          categoryId,
+          walletId: Number(walletId),
+          date: txDate,
+          note: `Rutin: ${recurringItem.name}`,
+          systemTag: 'recurring',
+        },
+        { priceLines }
+      );
+
+      await db.recurring.update(recurringItem.id, {
+        lastPaidPeriod: periodKey,
+        ...(cycle === 'monthly' ? { lastPaidMonth: periodKey } : {}),
+        ...(resolvedItemId ? { itemId: resolvedItemId } : {}),
+        ...(recordPrice
+          ? {
+              priceTrackingMode:
+                trackingKind === 'variable_bill' ? 'variable_bill' : 'unit_price',
+              unit: String(unit || 'bulan').trim() || 'bulan',
+            }
+          : {}),
+      });
+
+      return txId;
+    }
+  );
+}
+
+// ==========================================
+// IMPOR OPSIONAL DARI RECEIPTS.SCAN.ITEMS LAMA (IDEMPOTEN)
+// ==========================================
+export async function importReceiptPriceLines(entries = []) {
+  if (!Array.isArray(entries) || entries.length === 0) return { imported: 0, skipped: 0 };
+
+  return await db.transaction('rw', db.items, db.priceRecords, async () => {
+    const existingKeys = new Set(
+      (await db.priceRecords.toArray())
+        .map((r) => r.importKey)
+        .filter(Boolean)
+    );
+
+    let imported = 0;
+    let skipped = 0;
+
+    for (const entry of entries) {
+      if (!entry || !entry.importKey || existingKeys.has(entry.importKey)) {
+        skipped += 1;
+        continue;
+      }
+
+      let itemId = entry.itemId ? Number(entry.itemId) : null;
+      if (!itemId && entry.newItemName) {
+        const norm = normalizeItemName(entry.newItemName);
+        const existing = await db.items.where('normalizedName').equals(norm).first();
+        if (existing) {
+          itemId = existing.id;
+        } else {
+          const nowIso = new Date().toISOString();
+          itemId = await db.items.add({
+            name: String(entry.newItemName).trim(),
+            normalizedName: norm,
+            aliases: entry.saveAlias && entry.rawLineName
+              ? cleanAliasesList([entry.rawLineName], norm)
+              : [],
+            type: entry.itemType === 'service' ? 'service' : 'goods',
+            unit: String(entry.unit || 'pcs').trim() || 'pcs',
+            categoryId: entry.categoryId ? Number(entry.categoryId) : null,
+            priceTrackingMode: 'unit_price',
+            archived: false,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        }
+      } else if (itemId && entry.saveAlias && entry.rawLineName) {
+        const existing = await db.items.get(itemId);
+        if (existing) {
+          const nextAliases = cleanAliasesList(
+            [...(existing.aliases || []), entry.rawLineName],
+            existing.normalizedName
+          );
+          await db.items.update(itemId, {
+            aliases: nextAliases,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      if (!itemId) {
+        skipped += 1;
+        continue;
+      }
+
+      const payload = preparePriceRecordPayload(
+        {
+          ...entry,
+          itemId,
+          source: 'scan',
+        },
+        { txId: entry.txId, defaultDate: entry.date, defaultMerchant: entry.merchant }
+      );
+      if (!payload) {
+        skipped += 1;
+        continue;
+      }
+
+      await db.priceRecords.add(payload);
+      existingKeys.add(entry.importKey);
+      imported += 1;
+    }
+
+    return { imported, skipped };
   });
 }

@@ -94,6 +94,66 @@ export function buildMealsCsv({ meals, monthLabel = '' }) {
   return toCsv(rows);
 }
 
+const PRICE_SOURCE_LABEL = {
+  manual: 'Manual',
+  scan: 'Scan Struk',
+  recurring: 'Tagihan Rutin',
+};
+
+export function buildPriceHistoryCsv({ priceRecords, items, categories, periodLabel = '' }) {
+  const itemMap = Object.fromEntries((items || []).map((it) => [Number(it.id), it]));
+  const categoryMap = Object.fromEntries((categories || []).map((c) => [Number(c.id), c]));
+  const rows = [
+    [
+      'Tanggal',
+      'Nama Barang/Jasa',
+      'Jenis',
+      'Kategori',
+      'Jumlah',
+      'Satuan',
+      'Harga Satuan',
+      'Total',
+      'Toko/Penyedia',
+      'Sumber',
+      'Mode Pantauan',
+    ],
+  ];
+
+  const sorted = [...(priceRecords || [])].sort(
+    (a, b) =>
+      String(a.date || '').localeCompare(String(b.date || '')) ||
+      String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+  );
+
+  for (const r of sorted) {
+    const item = itemMap[Number(r.itemId)];
+    const cat = item?.categoryId ? categoryMap[Number(item.categoryId)] : null;
+    const isVar =
+      r.trackingKind === 'variable_bill' || item?.priceTrackingMode === 'variable_bill';
+    rows.push([
+      r.date || '',
+      item?.name || r.rawLineName || 'Barang',
+      item?.type === 'service' ? 'Jasa/Tagihan' : 'Barang',
+      cat?.name || '-',
+      Number(r.qty) || 0,
+      r.unit || item?.unit || 'pcs',
+      Math.round((Number(r.unitPrice) || 0) * 100) / 100,
+      Math.round(Number(r.total) || 0),
+      r.merchant || '-',
+      PRICE_SOURCE_LABEL[r.source] || r.source || 'Manual',
+      isVar ? 'Tagihan Variabel' : 'Harga Satuan',
+    ]);
+  }
+
+  if (rows.length === 1) {
+    rows.push([
+      `Tidak ada riwayat harga untuk ${periodLabel || 'periode ini'}`,
+      '', '', '', '', '', '', '', '', '', '',
+    ]);
+  }
+  return toCsv(rows);
+}
+
 // ==========================================
 // MINI PDF BUILDER
 // ==========================================
@@ -222,6 +282,7 @@ export function buildCashFlowPdf({
   categoryRows = [],
   budgetRows = [],
   topExpenses = [],
+  priceSummary = null,
 }) {
   const doc = new PdfDoc();
   let page = doc.addPage();
@@ -430,11 +491,73 @@ export function buildCashFlowPdf({
     );
   }
 
+  // Ringkasan Kenaikan Harga & Inflasi Pribadi (laporan tahunan)
+  if (priceSummary) {
+    sectionTitle(`Ringkasan Kenaikan Harga (${priceSummary.year} vs ${priceSummary.prevYear})`);
+    const hasInflation =
+      priceSummary.itemCount > 0 &&
+      priceSummary.inflationPct !== null &&
+      priceSummary.inflationPct !== undefined;
+    const infPctStr = hasInflation
+      ? `${priceSummary.inflationPct > 0 ? '+' : ''}${Number(priceSummary.inflationPct)
+          .toFixed(1)
+          .replace('.', ',')}%`
+      : 'Belum ada pembanding';
+    const summaryLine = hasInflation
+      ? `Inflasi pribadi tahunan: ${infPctStr} (berdasarkan ${priceSummary.itemCount} barang/jasa yang dibeli di kedua tahun).`
+      : `Belum ada barang/jasa dengan catatan harga di kedua tahun (${priceSummary.prevYear} dan ${priceSummary.year}).`;
+    ensureSpace(28);
+    doc.text(page, marginX, y, summaryLine, {
+      size: 9,
+      bold: hasInflation,
+      color: hasInflation && priceSummary.inflationPct > 0 ? COLOR.rose : COLOR.ink,
+    });
+    y -= 16;
+
+    if (Array.isArray(priceSummary.items) && priceSummary.items.length > 0) {
+      const colW = contentW / 5;
+      drawTable(
+        [
+          { label: 'Barang / Jasa', width: colW * 1.6 },
+          { label: 'Satuan', width: colW * 0.6, align: 'center' },
+          { label: `Harga ${priceSummary.prevYear}`, width: colW * 0.95, align: 'right' },
+          { label: `Harga ${priceSummary.year}`, width: colW * 0.95, align: 'right' },
+          { label: 'Perubahan', width: colW * 0.9, align: 'right' },
+        ],
+        priceSummary.items.map((it) => {
+          const pct = Number(it.pct) || 0;
+          const pctText = `${pct > 0 ? '+' : ''}${pct.toFixed(1).replace('.', ',')}%`;
+          const label = it.isVariableBill ? `${it.name} (Tagihan)` : it.name;
+          return [
+            label.slice(0, 32),
+            it.unit || '-',
+            formatRupiah(Math.round(it.oldPrice)),
+            formatRupiah(Math.round(it.newPrice)),
+            {
+              text: pct > 0 ? `Naik ${pctText}` : pct < 0 ? `Turun ${pctText}` : 'Tetap 0,0%',
+              color: pct > 0 ? COLOR.rose : pct < 0 ? COLOR.emerald : COLOR.muted,
+            },
+          ];
+        })
+      );
+      ensureSpace(16);
+      doc.text(
+        page,
+        marginX,
+        y + 4,
+        'Catatan: Harga satuan dihitung dari harga per baris (diskon total struk & pajak tidak dibagi ke barang).',
+        { size: 7.5, color: COLOR.muted }
+      );
+      y -= 14;
+    }
+  }
+
   if (
     monthlyRows.length === 0 &&
     categoryRows.length === 0 &&
     budgetRows.length === 0 &&
-    topExpenses.length === 0
+    topExpenses.length === 0 &&
+    !priceSummary
   ) {
     doc.text(page, marginX, y, 'Belum ada data transaksi pada periode ini.', {
       size: 10,

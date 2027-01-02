@@ -3,12 +3,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Handshake, Target, CalendarClock, Plus, Trash2, CheckCircle2,
   X, ArrowUpRight, ArrowDownLeft, Sparkles, Clock, PieChart,
-  ChevronLeft, ChevronRight, Pencil, AlertTriangle, History, Copy,
+  ChevronLeft, ChevronRight, Pencil, AlertTriangle, History, Copy, Package, TrendingUp,
 } from 'lucide-react';
 import {
   db, addDebt, updateDebt, deleteDebt, payDebtInstallment,
   addGoal, updateGoal, deleteGoal, topupGoal, addTransaction,
   setCategoryBudget, copyCategoryBudgets, deleteCategoryWithBudgets,
+  payRecurringBill, normalizeItemName, createItem,
 } from '../db/database';
 import {
   formatRupiah, formatDateShort, getIcon, CATEGORY_ICON_OPTIONS,
@@ -21,6 +22,12 @@ import {
   normalizeRecurring, isRecurringPaid, getRecurringPeriodKey, getRecurringScheduleLabel,
   getRecurringNextDue, formatDaysUntil, WEEKDAY_NAMES, MONTH_NAMES,
 } from '../utils/analytics';
+import {
+  getLatestComparablePrice, calcPercentChange, formatPercentId, SERVICE_UNIT_OPTIONS,
+  ALL_UNIT_OPTIONS, canonicalUnit,
+} from '../utils/priceAnalytics';
+import BudgetItemsSheet from '../components/BudgetItemsSheet';
+import PriceMonitorTab from '../components/PriceMonitorTab';
 
 const GOAL_COLORS = ['#06b6d4', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#3b82f6'];
 const BUDGET_COLORS = ['#f43f5e', '#f59e0b', '#06b6d4', '#8b5cf6', '#10b981', '#ec4899'];
@@ -46,8 +53,14 @@ export default function PlanPage({ initialTab = 'budget' }) {
   const goalTopups = useLiveQuery(() => db.goalTopups.toArray()) || [];
   const hideSetting = useLiveQuery(() => db.settings.get('hideBalance'));
   const paydaySetting = useLiveQuery(() => db.settings.get('paydayDay'));
+  const priceThresholdSetting = useLiveQuery(() => db.settings.get('priceAlertThresholdPct'), []);
+  const masterItemsQuery = useLiveQuery(() => db.items.toArray(), []);
+  const allPriceRecordsQuery = useLiveQuery(() => db.priceRecords.toArray(), []);
 
   const hideBalance = hideSetting?.value || false;
+  const priceAlertThreshold = Math.max(1, Number(priceThresholdSetting?.value ?? 10) || 10);
+  const masterItems = useMemo(() => masterItemsQuery || [], [masterItemsQuery]);
+  const allPriceRecords = useMemo(() => allPriceRecordsQuery || [], [allPriceRecordsQuery]);
   const todayStr = getTodayStr();
   const startDay = normalizeStartDay(paydaySetting?.value ?? 1);
   const currentPeriod = getCurrentPeriodKey(startDay);
@@ -60,6 +73,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
   const [expandedDebtHistory, setExpandedDebtHistory] = useState(null);
   const [expandedGoalHistory, setExpandedGoalHistory] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null); // { kind, id }
+  const [itemsSheetCatId, setItemsSheetCatId] = useState(null);
 
   useEffect(() => {
     if (initialTab) setSubTab(initialTab);
@@ -73,6 +87,25 @@ export default function PlanPage({ initialTab = 'budget' }) {
     () => db.categoryBudgets.where('month').equals(budgetPeriod).toArray(),
     [budgetPeriod]
   ) || [];
+
+  const periodBudgetItemsQuery = useLiveQuery(
+    () => db.budgetItems.where('month').equals(budgetPeriod).toArray(),
+    [budgetPeriod]
+  );
+
+  const budgetItemSummaryByCat = useMemo(() => {
+    const map = {};
+    for (const bi of periodBudgetItemsQuery || []) {
+      if (bi.archived) continue;
+      const cid = Number(bi.categoryId);
+      if (!map[cid]) map[cid] = { count: 0, plannedTotal: 0 };
+      map[cid].count += 1;
+      map[cid].plannedTotal += Math.round(
+        (Number(bi.plannedQty) || 0) * (Number(bi.estimatedUnitPrice) || 0)
+      );
+    }
+    return map;
+  }, [periodBudgetItemsQuery]);
 
   const budgetMap = useMemo(() => {
     const map = {};
@@ -117,6 +150,23 @@ export default function PlanPage({ initialTab = 'budget' }) {
     name: '', type: 'expense', amount: '', cycle: 'monthly',
     dueDay: '1', dueMonth: '1', dueWeekday: '1',
     walletId: '', categoryId: '',
+    priceTrackingMode: 'variable_bill',
+    unit: 'bulan',
+  });
+  const [payRecForm, setPayRecForm] = useState({
+    amount: '',
+    date: '',
+    recordPrice: true,
+    trackingKind: 'variable_bill',
+    qty: '1',
+    unit: 'bulan',
+  });
+  const [masterItemForm, setMasterItemForm] = useState({
+    name: '',
+    type: 'goods',
+    unit: 'pcs',
+    categoryId: '',
+    priceTrackingMode: 'unit_price',
   });
 
   const defaultWalletId = wallets[0]?.id ? String(wallets[0].id) : '';
@@ -549,6 +599,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
       name: '', type: 'expense', amount: '', cycle: 'monthly',
       dueDay: '1', dueMonth: '1', dueWeekday: '1',
       walletId: defaultWalletId, categoryId: defaultExpCatId,
+      priceTrackingMode: 'variable_bill',
+      unit: 'bulan',
     });
     setError('');
     setModalMode('addRecurring');
@@ -567,6 +619,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
       dueWeekday: String(norm.dueWeekday),
       walletId: item.walletId ? String(item.walletId) : defaultWalletId,
       categoryId: item.categoryId ? String(item.categoryId) : '',
+      priceTrackingMode: item.priceTrackingMode || 'variable_bill',
+      unit: item.unit || (norm.cycle === 'yearly' ? 'tahun' : norm.cycle === 'weekly' ? 'minggu' : 'bulan'),
     });
     setError('');
     setModalMode('editRecurring');
@@ -578,6 +632,8 @@ export default function PlanPage({ initialTab = 'budget' }) {
       setError('Nama dan nominal wajib diisi.');
       return;
     }
+    const defaultUnit =
+      recForm.cycle === 'yearly' ? 'tahun' : recForm.cycle === 'weekly' ? 'minggu' : 'bulan';
     const payload = {
       name: recForm.name.trim(),
       type: recForm.type,
@@ -588,6 +644,13 @@ export default function PlanPage({ initialTab = 'budget' }) {
       dueWeekday: Math.min(6, Math.max(0, Number(recForm.dueWeekday ?? 1))),
       walletId: Number(recForm.walletId || defaultWalletId),
       categoryId: recForm.categoryId ? Number(recForm.categoryId) : null,
+      priceTrackingMode:
+        recForm.type === 'expense'
+          ? recForm.priceTrackingMode === 'unit_price'
+            ? 'unit_price'
+            : 'variable_bill'
+          : null,
+      unit: recForm.type === 'expense' ? String(recForm.unit || defaultUnit).trim() || defaultUnit : null,
     };
 
     if (modalMode === 'editRecurring' && selectedItem) {
@@ -606,19 +669,107 @@ export default function PlanPage({ initialTab = 'budget' }) {
   const handlePayRecurring = async (item) => {
     const periodKey = getRecurringPeriodKey(item, todayStr);
     const norm = normalizeRecurring(item);
-    await addTransaction({
-      type: item.type,
-      amount: item.amount,
-      categoryId: item.categoryId,
-      walletId: item.walletId || Number(defaultWalletId),
+
+    // Pemasukan rutin tetap 1 klik langsung
+    if (item.type === 'income') {
+      await addTransaction({
+        type: item.type,
+        amount: item.amount,
+        categoryId: item.categoryId,
+        walletId: item.walletId || Number(defaultWalletId),
+        date: todayStr,
+        note: `Rutin: ${item.name}`,
+        systemTag: 'recurring',
+      });
+      await db.recurring.update(item.id, {
+        lastPaidPeriod: periodKey,
+        ...(norm.cycle === 'monthly' ? { lastPaidMonth: periodKey } : {}),
+      });
+      return;
+    }
+
+    // Pengeluaran rutin: buka konfirmasi cepat agar nominal aktual & pantauan tagihan tercatat
+    const defaultUnit =
+      item.unit ||
+      (norm.cycle === 'yearly' ? 'tahun' : norm.cycle === 'weekly' ? 'minggu' : 'bulan');
+    setSelectedItem(item);
+    setPayRecForm({
+      amount: String(item.amount || ''),
       date: todayStr,
-      note: `Rutin: ${item.name}`,
-      systemTag: 'recurring',
+      recordPrice: true,
+      trackingKind: item.priceTrackingMode || 'variable_bill',
+      qty: '1',
+      unit: defaultUnit,
     });
-    await db.recurring.update(item.id, {
-      lastPaidPeriod: periodKey,
-      ...(norm.cycle === 'monthly' ? { lastPaidMonth: periodKey } : {}),
+    setError('');
+    setModalMode('payRecurring');
+  };
+
+  const handleConfirmPayRecurring = async (e) => {
+    e.preventDefault();
+    if (!selectedItem) return;
+    const nominal = Number(payRecForm.amount);
+    if (!nominal || nominal <= 0) {
+      setError('Nominal pembayaran harus lebih dari 0.');
+      return;
+    }
+    const qtyNum = Number(String(payRecForm.qty || '1').replace(',', '.')) || 1;
+    const norm = normalizeRecurring(selectedItem);
+    const payDate = payRecForm.date || todayStr;
+    const periodKey = getRecurringPeriodKey(selectedItem, payDate);
+
+    try {
+      await payRecurringBill({
+        recurringItem: selectedItem,
+        amount: nominal,
+        date: payDate,
+        periodKey,
+        cycle: norm.cycle,
+        walletId: selectedItem.walletId || Number(defaultWalletId),
+        categoryId: selectedItem.categoryId || null,
+        recordPrice: Boolean(payRecForm.recordPrice),
+        itemId: selectedItem.itemId || null,
+        qty: payRecForm.trackingKind === 'variable_bill' ? 1 : qtyNum,
+        unit: payRecForm.unit || 'bulan',
+        trackingKind: payRecForm.trackingKind,
+        merchant: selectedItem.name,
+      });
+      closeModal();
+    } catch (err) {
+      setError(err.message || 'Gagal mencatat pembayaran tagihan rutin.');
+    }
+  };
+
+  const openAddMasterItem = () => {
+    setMasterItemForm({
+      name: '',
+      type: 'goods',
+      unit: 'pcs',
+      categoryId: defaultExpCatId,
+      priceTrackingMode: 'unit_price',
     });
+    setError('');
+    setModalMode('addMasterItem');
+  };
+
+  const handleSaveMasterItem = async (e) => {
+    e.preventDefault();
+    if (!masterItemForm.name.trim()) {
+      setError('Nama barang/jasa wajib diisi.');
+      return;
+    }
+    try {
+      await createItem({
+        name: masterItemForm.name.trim(),
+        type: masterItemForm.type,
+        unit: canonicalUnit(masterItemForm.unit || 'pcs'),
+        categoryId: masterItemForm.categoryId ? Number(masterItemForm.categoryId) : null,
+        priceTrackingMode: masterItemForm.priceTrackingMode,
+      });
+      closeModal();
+    } catch (err) {
+      setError(err.message || 'Gagal menambah barang/jasa.');
+    }
   };
 
   const formatNumInput = (val) => (val ? Number(val).toLocaleString('id-ID') : '');
@@ -657,6 +808,10 @@ export default function PlanPage({ initialTab = 'budget' }) {
       ? 'Tambah Tagihan Rutin'
       : modalMode === 'editRecurring'
       ? 'Edit Tagihan Rutin'
+      : modalMode === 'payRecurring'
+      ? `Catat Tagihan: ${selectedItem?.name || ''}`
+      : modalMode === 'addMasterItem'
+      ? 'Tambah Barang / Jasa Pantauan'
       : '';
 
   // Komponen Pemilih Ikon
@@ -705,6 +860,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
         <button
           onClick={() => {
             if (subTab === 'budget') openAddBudgetModal();
+            else if (subTab === 'prices') openAddMasterItem();
             else if (subTab === 'debts') openAddDebt();
             else if (subTab === 'goals') openAddGoal();
             else openAddRecurring();
@@ -715,10 +871,11 @@ export default function PlanPage({ initialTab = 'budget' }) {
         </button>
       </header>
 
-      {/* Sub-Tab Switcher (4 Tab) */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl glass-card">
+      {/* Sub-Tab Switcher (5 Tab di dalam Rencana) */}
+      <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl glass-card">
         {[
           { id: 'budget', label: 'Alokasi', icon: PieChart },
+          { id: 'prices', label: 'Harga', icon: TrendingUp },
           { id: 'debts', label: 'Hutang', icon: Handshake },
           { id: 'goals', label: 'Target', icon: Target },
           { id: 'recurring', label: 'Rutin', icon: CalendarClock },
@@ -729,18 +886,23 @@ export default function PlanPage({ initialTab = 'budget' }) {
             <button
               key={tab.id}
               onClick={() => setSubTab(tab.id)}
-              className={`py-2.5 rounded-xl text-[11px] font-semibold flex flex-col items-center justify-center gap-1 transition ${
+              className={`py-2 px-0.5 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-1 transition ${
                 active
                   ? 'bg-gradient-to-r from-violet-100 to-indigo-100 text-violet-600 border border-violet-200'
                   : 'text-slate-600 hover:text-slate-800'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
-              {tab.label}
+              <span className="truncate max-w-full">{tab.label}</span>
             </button>
           );
         })}
       </div>
+
+      {/* TAB PANTAU HARGA */}
+      {subTab === 'prices' && (
+        <PriceMonitorTab startDay={startDay} hideBalance={hideBalance} />
+      )}
 
       {/* TAB 0: ALOKASI ANGGARAN */}
       {subTab === 'budget' && (
@@ -953,7 +1115,7 @@ export default function PlanPage({ initialTab = 'budget' }) {
 
                       <button
                         onClick={() => openEditBudget(cat)}
-                        className="px-3 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-100 text-violet-600 text-xs font-semibold flex items-center gap-1 shrink-0 transition"
+                        className="px-2.5 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-100 text-violet-600 text-xs font-semibold flex items-center gap-1 shrink-0 transition"
                       >
                         <Pencil className="w-3 h-3" />
                         Edit
@@ -980,6 +1142,55 @@ export default function PlanPage({ initialTab = 'budget' }) {
                         </div>
                       </div>
                     )}
+
+                    {/* Baris ringkasan & tombol Barang per anggaran (rapi di layar 360px) */}
+                    <div className="flex items-center justify-between gap-2 flex-wrap pt-1.5 border-t border-indigo-50">
+                      <div className="min-w-0 text-[11px]">
+                        {budgetItemSummaryByCat[cat.id]?.count > 0 ? (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-slate-600 num-tabular">
+                              Rencana {budgetItemSummaryByCat[cat.id].count} barang:{' '}
+                              <strong
+                                className={
+                                  cat.budget > 0 &&
+                                  budgetItemSummaryByCat[cat.id].plannedTotal > cat.budget
+                                    ? 'text-rose-600'
+                                    : 'text-slate-900'
+                                }
+                              >
+                                {formatRupiah(
+                                  budgetItemSummaryByCat[cat.id].plannedTotal,
+                                  hideBalance
+                                )}
+                              </strong>
+                            </span>
+                            {cat.budget > 0 &&
+                              budgetItemSummaryByCat[cat.id].plannedTotal > cat.budget && (
+                                <span className="text-[10px] font-bold text-rose-600 inline-flex items-center gap-0.5">
+                                  <AlertTriangle className="w-3 h-3" /> Melebihi
+                                </span>
+                              )}
+                          </div>
+                        ) : (
+                          <span className="text-[10px] text-slate-500">
+                            Belum ada daftar barang
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => setItemsSheetCatId(cat.id)}
+                        className="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-violet-700 text-[11px] font-semibold flex items-center gap-1 shrink-0 transition"
+                        aria-label={`Barang ${cat.name}`}
+                      >
+                        <Package className="w-3.5 h-3.5" />
+                        Barang
+                        {budgetItemSummaryByCat[cat.id]?.count > 0 && (
+                          <span className="text-[10px] font-bold px-1 rounded bg-violet-100 text-violet-700 num-tabular">
+                            {budgetItemSummaryByCat[cat.id].count}
+                          </span>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -2284,6 +2495,47 @@ export default function PlanPage({ initialTab = 'budget' }) {
                   ))}
                 </select>
 
+                {recForm.type === 'expense' && (
+                  <div className="rounded-xl bg-slate-50 border border-indigo-100 p-3 space-y-2">
+                    <p className="text-[11px] font-bold text-slate-900">
+                      Mode Pantau Kenaikan
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRecForm({ ...recForm, priceTrackingMode: 'variable_bill' })
+                        }
+                        className={`py-2 px-2 rounded-lg text-[10px] font-bold border transition ${
+                          recForm.priceTrackingMode === 'variable_bill'
+                            ? 'bg-violet-100 border-violet-300 text-violet-700'
+                            : 'bg-white border-indigo-100 text-slate-600'
+                        }`}
+                      >
+                        Tagihan Variabel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRecForm({ ...recForm, priceTrackingMode: 'unit_price' })
+                        }
+                        className={`py-2 px-2 rounded-lg text-[10px] font-bold border transition ${
+                          recForm.priceTrackingMode === 'unit_price'
+                            ? 'bg-violet-100 border-violet-300 text-violet-700'
+                            : 'bg-white border-indigo-100 text-slate-600'
+                        }`}
+                      >
+                        Tarif Tetap / Unit
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-600 leading-snug">
+                      {recForm.priceTrackingMode === 'variable_bill'
+                        ? 'Cocok untuk listrik/air yang pemakaiannya berubah-ubah tanpa satuan jelas (dilabeli "kenaikan tagihan").'
+                        : 'Cocok untuk WiFi, kos, atau langganan dengan tarif per periode/unit tetap (dilabeli "kenaikan harga").'}
+                    </p>
+                  </div>
+                )}
+
                 {error && <p className="text-xs text-rose-600">{error}</p>}
                 <button
                   type="submit"
@@ -2293,9 +2545,324 @@ export default function PlanPage({ initialTab = 'budget' }) {
                 </button>
               </form>
             )}
+
+            {/* FORM KONFIRMASI BAYAR TAGIHAN RUTIN + CATAT PANTAU HARGA/TAGIHAN */}
+            {modalMode === 'payRecurring' && selectedItem && (() => {
+              const linkedMaster =
+                masterItems.find((it) => Number(it.id) === Number(selectedItem.itemId)) ||
+                masterItems.find(
+                  (it) =>
+                    (it.normalizedName || normalizeItemName(it.name)) ===
+                    normalizeItemName(selectedItem.name)
+                ) ||
+                null;
+              const latestComp = linkedMaster
+                ? getLatestComparablePrice(linkedMaster, allPriceRecords)
+                : null;
+              const payNum = Number(payRecForm.amount) || 0;
+              const qtyNum =
+                payRecForm.trackingKind === 'variable_bill'
+                  ? 1
+                  : Math.max(0.001, Number(String(payRecForm.qty || '1').replace(',', '.')) || 1);
+              const effUnitPrice = payNum > 0 ? payNum / qtyNum : 0;
+              const pctDiff =
+                latestComp && effUnitPrice > 0
+                  ? calcPercentChange(effUnitPrice, latestComp.unitPrice)
+                  : null;
+              const isHighRise = pctDiff !== null && pctDiff > priceAlertThreshold;
+              const riseWord =
+                payRecForm.trackingKind === 'variable_bill'
+                  ? 'Kenaikan tagihan'
+                  : 'Kenaikan harga';
+
+              return (
+                <form onSubmit={handleConfirmPayRecurring} className="space-y-3.5">
+                  <div className="rounded-2xl bg-slate-50 border border-indigo-100 p-3.5 space-y-2">
+                    <label className="text-[11px] text-slate-600 block">
+                      Nominal Aktual Dibayar (Rp)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={formatNumInput(payRecForm.amount)}
+                      onChange={(e) => {
+                        setPayRecForm({
+                          ...payRecForm,
+                          amount: e.target.value.replace(/\D/g, ''),
+                        });
+                        setError('');
+                      }}
+                      className="w-full bg-transparent text-2xl font-bold text-slate-900 num-tabular focus:outline-none"
+                      autoFocus
+                    />
+                    <p className="text-[10px] text-slate-600">
+                      Bisa diubah jika tagihan bulan ini berbeda dari nominal rutin (
+                      {formatRupiah(selectedItem.amount, hideBalance)}).
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] text-slate-600 block mb-1">Tanggal Bayar</label>
+                    <input
+                      type="date"
+                      value={payRecForm.date}
+                      onChange={(e) => setPayRecForm({ ...payRecForm, date: e.target.value })}
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2 text-xs text-slate-900"
+                    />
+                  </div>
+
+                  <div className="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3 space-y-2.5">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                      <input
+                        type="checkbox"
+                        checked={payRecForm.recordPrice}
+                        onChange={(e) =>
+                          setPayRecForm({ ...payRecForm, recordPrice: e.target.checked })
+                        }
+                        className="accent-violet-600"
+                      />
+                      Catat ke Pantau Harga / Tagihan
+                    </label>
+
+                    {payRecForm.recordPrice && (
+                      <>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPayRecForm({ ...payRecForm, trackingKind: 'variable_bill' })
+                            }
+                            className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border ${
+                              payRecForm.trackingKind === 'variable_bill'
+                                ? 'bg-violet-600 border-violet-600 text-white'
+                                : 'bg-white border-indigo-100 text-slate-600'
+                            }`}
+                          >
+                            Tagihan Variabel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPayRecForm({ ...payRecForm, trackingKind: 'unit_price' })
+                            }
+                            className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border ${
+                              payRecForm.trackingKind === 'unit_price'
+                                ? 'bg-violet-600 border-violet-600 text-white'
+                                : 'bg-white border-indigo-100 text-slate-600'
+                            }`}
+                          >
+                            Tarif Tetap / Unit
+                          </button>
+                        </div>
+
+                        {payRecForm.trackingKind === 'unit_price' ? (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] text-slate-600 block mb-1">
+                                Jumlah (mis. 1 atau kWh)
+                              </label>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                step="any"
+                                min="0.01"
+                                value={payRecForm.qty}
+                                onChange={(e) =>
+                                  setPayRecForm({ ...payRecForm, qty: e.target.value })
+                                }
+                                className="w-full rounded-lg bg-white border border-indigo-100 px-2.5 py-1.5 text-xs font-bold text-slate-900 num-tabular"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-slate-600 block mb-1">Satuan</label>
+                              <select
+                                value={payRecForm.unit}
+                                onChange={(e) =>
+                                  setPayRecForm({ ...payRecForm, unit: e.target.value })
+                                }
+                                className="w-full rounded-lg bg-white border border-indigo-100 px-2 py-1.5 text-xs text-slate-900"
+                              >
+                                {SERVICE_UNIT_OPTIONS.map((u) => (
+                                  <option key={u} value={u}>
+                                    {u}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-[10px] text-slate-600 leading-snug">
+                            Pemakaian berubah-ubah tanpa satuan jelas akan dilabeli{' '}
+                            <strong>&ldquo;kenaikan tagihan&rdquo;</strong>, bukan &ldquo;kenaikan
+                            harga&rdquo;.
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  {payRecForm.recordPrice && isHighRise && (
+                    <div className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] text-rose-600 font-semibold">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>
+                        {riseWord} {formatPercentId(pctDiff)} dibanding pembayaran terakhir (
+                        {formatRupiah(Math.round(latestComp.unitPrice), hideBalance)}).
+                      </span>
+                    </div>
+                  )}
+
+                  {error && <p className="text-xs text-rose-600">{error}</p>}
+
+                  <button
+                    type="submit"
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-bold text-sm"
+                  >
+                    Konfirmasi & Catat
+                  </button>
+                </form>
+              );
+            })()}
+
+            {/* FORM TAMBAH MASTER BARANG / JASA */}
+            {modalMode === 'addMasterItem' && (
+              <form onSubmit={handleSaveMasterItem} className="space-y-3.5">
+                <input
+                  type="text"
+                  placeholder="Nama barang/jasa (contoh: Beras, Minyak Goreng 2 L, WiFi)"
+                  value={masterItemForm.name}
+                  onChange={(e) => {
+                    setMasterItemForm({ ...masterItemForm, name: e.target.value });
+                    setError('');
+                  }}
+                  className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-500"
+                  autoFocus
+                />
+
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-50 border border-indigo-100">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMasterItemForm({
+                        ...masterItemForm,
+                        type: 'goods',
+                        unit: masterItemForm.unit === 'bulan' ? 'pcs' : masterItemForm.unit,
+                        priceTrackingMode: 'unit_price',
+                      })
+                    }
+                    className={`py-2 rounded-lg text-xs font-bold ${
+                      masterItemForm.type === 'goods'
+                        ? 'bg-violet-600 text-white'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Barang
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMasterItemForm({
+                        ...masterItemForm,
+                        type: 'service',
+                        unit: masterItemForm.unit === 'pcs' ? 'bulan' : masterItemForm.unit,
+                      })
+                    }
+                    className={`py-2 rounded-lg text-xs font-bold ${
+                      masterItemForm.type === 'service'
+                        ? 'bg-violet-600 text-white'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Jasa / Tagihan
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[11px] text-slate-600 block mb-1">Satuan</label>
+                    <select
+                      value={canonicalUnit(masterItemForm.unit)}
+                      onChange={(e) =>
+                        setMasterItemForm({ ...masterItemForm, unit: e.target.value })
+                      }
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
+                    >
+                      {ALL_UNIT_OPTIONS.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-600 block mb-1">Kategori</label>
+                    <select
+                      value={masterItemForm.categoryId}
+                      onChange={(e) =>
+                        setMasterItemForm({ ...masterItemForm, categoryId: e.target.value })
+                      }
+                      className="w-full rounded-xl bg-slate-50 border border-indigo-100 px-3 py-2.5 text-xs text-slate-900"
+                    >
+                      <option value="">Tanpa kategori</option>
+                      {expenseCategories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {masterItemForm.type === 'service' && (
+                  <div className="rounded-xl bg-slate-50 border border-indigo-100 p-3 space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-800 block">
+                      Mode Pantauan
+                    </label>
+                    <select
+                      value={masterItemForm.priceTrackingMode}
+                      onChange={(e) =>
+                        setMasterItemForm({ ...masterItemForm, priceTrackingMode: e.target.value })
+                      }
+                      className="w-full rounded-lg bg-white border border-indigo-100 px-2.5 py-2 text-xs text-slate-900"
+                    >
+                      <option value="unit_price">Tarif tetap / per satuan (kenaikan harga)</option>
+                      <option value="variable_bill">
+                        Tagihan pemakaian variabel (kenaikan tagihan)
+                      </option>
+                    </select>
+                  </div>
+                )}
+
+                {error && <p className="text-xs text-rose-600">{error}</p>}
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm"
+                >
+                  Simpan Barang / Jasa
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}
+
+      {/* SHEET DETAIL BARANG PER ANGGARAN */}
+      {(() => {
+        const activeSheetCat = itemsSheetCatId
+          ? budgetItems.find((c) => Number(c.id) === Number(itemsSheetCatId)) || null
+          : null;
+        return (
+          <BudgetItemsSheet
+            isOpen={Boolean(activeSheetCat)}
+            onClose={() => setItemsSheetCatId(null)}
+            category={activeSheetCat}
+            budgetAmount={activeSheetCat?.budget || 0}
+            budgetSpent={activeSheetCat?.spent || 0}
+            periodKey={budgetPeriod}
+            startDay={startDay}
+            hideBalance={hideBalance}
+          />
+        );
+      })()}
     </div>
   );
 }
